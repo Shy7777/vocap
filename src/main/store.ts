@@ -1,0 +1,299 @@
+import { app, safeStorage } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import type {
+  DashboardData,
+  ProgressState,
+  SessionPrivate,
+  SessionPublic,
+  Settings,
+  StudyPlan,
+  StudyPreferences
+} from '@shared/types'
+import { encodeDeviceInfo, generateUdid } from './sync'
+
+export interface DeviceIdentity {
+  udid: string
+  device: string
+  createdAt: string
+}
+
+export const DEFAULT_WALKMAN: Settings['walkman'] = {
+  mode: 'basic',
+  baseSpell: true,
+  baseSlowWord: true,
+  advSpell: false,
+  advSentenceSlow: false,
+  advWordInterpret: false,
+  advExampleZh: true,
+  fastPlayCount: 2,
+  fastPlaySpeed: 1,
+  autoNext: true
+}
+
+export const DEFAULT_DICTATION: Settings['dictation'] = {
+  mode: 'pronunciation',
+  playCount: 2,
+  intervalSec: 2,
+  autoNext: true
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  settingsVersion: 4,
+  passThrough: false,
+  hoverExpand: false,
+  capsuleOpacity: 0.82,
+  cardOpacity: 0.92,
+  interval: 8,
+  accent: 'US',
+  exRate: 1,
+  bossKey: 'CommandOrControl+Shift+B',
+  contentProtection: false,
+  pauseWhenIdle: true,
+  idleSeconds: 180,
+  autoStart: false,
+  autoHideFullscreen: false,
+  showExampleImage: false,
+  autoPronounce: false,
+  cloudWriteSync: true,
+  walkman: { ...DEFAULT_WALKMAN },
+  dictation: { ...DEFAULT_DICTATION }
+}
+
+export const DEFAULT_PROGRESS: ProgressState = {
+  marks: {},
+  learned: {},
+  lastSync: '1999-01-01 01:01:01',
+  favs: {},
+  bookId: 0,
+  bookCode: '',
+  bookName: '',
+  bookVersion: 1
+}
+
+export const DEFAULT_PREFERENCES: StudyPreferences = {
+  sentence_translation: '1',
+  split_word_when_study: '1',
+  listen_word_choice_quiz: '1',
+  group_word_quantity: '10,20',
+  auto_pronounce_sent_sentence: '1',
+  choice_quiz_detail: '1',
+  study_mode: 'concise',
+  assist_memory_tags: 'p,v,d,w,n,s',
+  split_word_when_spell: '1',
+  review_mode: '0',
+  spelling_quiz_learn: '1',
+  summary_word_quantity: '10,20',
+  spelling_quiz_review: '1',
+  auto_pronounce_lexis_sentence: '0',
+  spelling_practice: '1',
+  first_review_time: '1',
+  auto_pronounce: '1'
+}
+
+export class VocapStore {
+  settings: Settings = { ...DEFAULT_SETTINGS }
+  progress: ProgressState = { ...DEFAULT_PROGRESS }
+  session: SessionPrivate | null = null
+  plan: StudyPlan | null = null
+  preferences: StudyPreferences = { ...DEFAULT_PREFERENCES }
+  dashboard: DashboardData | null = null
+  deviceIdentity: DeviceIdentity = {
+    udid: '',
+    device: '',
+    createdAt: ''
+  }
+
+  private filePath(name: string): string {
+    return path.join(app.getPath('userData'), name)
+  }
+
+  private readJson<T>(name: string, fallback: T): T {
+    try {
+      return JSON.parse(fs.readFileSync(this.filePath(name), 'utf8')) as T
+    } catch {
+      return fallback
+    }
+  }
+
+  private writeJson(name: string, data: unknown, mode?: number): void {
+    try {
+      const target = this.filePath(name)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, JSON.stringify(data, null, 2), { encoding: 'utf8', mode })
+      if (mode && process.platform !== 'win32') {
+        try {
+          fs.chmodSync(target, mode)
+        } catch {
+          // ignore
+        }
+      }
+    } catch (err) {
+      console.error(`[store] failed writing ${name}:`, err)
+    }
+  }
+
+  private loadSession(): SessionPrivate | null {
+    const encPath = this.filePath('session.enc')
+    const plainPath = this.filePath('session.json')
+
+    if (fs.existsSync(encPath)) {
+      try {
+        if (safeStorage.isEncryptionAvailable()) {
+          const buf = fs.readFileSync(encPath)
+          const text = safeStorage.decryptString(buf)
+          return JSON.parse(text) as SessionPrivate
+        }
+      } catch {
+        // fall through to plain fallback
+      }
+    }
+
+    if (fs.existsSync(plainPath)) {
+      const plain = this.readJson<SessionPrivate | null>('session.json', null)
+      if (plain && safeStorage.isEncryptionAvailable()) {
+        // Migrate plaintext session into OS keychain / DPAPI encrypted storage
+        this.session = plain
+        this.saveSession()
+      }
+      return plain
+    }
+
+    return null
+  }
+
+  load(): void {
+    const rawSettings = this.readJson<Partial<Settings>>('settings.json', {})
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      ...rawSettings,
+      walkman: { ...DEFAULT_WALKMAN, ...(rawSettings.walkman || {}) },
+      dictation: { ...DEFAULT_DICTATION, ...(rawSettings.dictation || {}) }
+    }
+    const ver = Number(rawSettings.settingsVersion ?? 1)
+    let migrated = false
+    if (ver < 2) {
+      this.settings.passThrough = false
+      migrated = true
+    }
+    if (ver < 3) {
+      this.settings.autoHideFullscreen = false
+      migrated = true
+    }
+    if (ver < 4) {
+      if (typeof rawSettings.cloudWriteSync !== 'boolean') {
+        this.settings.cloudWriteSync = true
+      }
+      migrated = true
+    }
+    if (migrated) {
+      this.settings.settingsVersion = 4
+      this.saveSettings()
+    }
+
+    const rawProgress = this.readJson<Partial<ProgressState>>('progress.json', {})
+    this.progress = {
+      ...DEFAULT_PROGRESS,
+      ...rawProgress,
+      marks: rawProgress.marks || {},
+      learned: rawProgress.learned || {},
+      favs: rawProgress.favs || {}
+    }
+
+    this.session = this.loadSession()
+    this.plan = this.readJson<StudyPlan | null>('plan.json', null)
+    this.preferences = {
+      ...DEFAULT_PREFERENCES,
+      ...this.readJson<Partial<StudyPreferences>>('preferences.json', {})
+    }
+    this.dashboard = this.readJson<DashboardData | null>('dashboard.json', null)
+
+    const rawDevice = this.readJson<Partial<DeviceIdentity> | null>('device.json', null)
+    if (rawDevice?.udid && rawDevice?.device) {
+      this.deviceIdentity = {
+        udid: rawDevice.udid,
+        device: rawDevice.device,
+        createdAt: rawDevice.createdAt || new Date().toISOString()
+      }
+    } else {
+      this.deviceIdentity = {
+        udid: generateUdid(),
+        device: encodeDeviceInfo(),
+        createdAt: new Date().toISOString()
+      }
+      this.writeJson('device.json', this.deviceIdentity)
+    }
+  }
+
+  getPublicSession(): SessionPublic | null {
+    if (!this.session) return null
+    return {
+      uid: this.session.uid,
+      phone: this.session.phone,
+      nick: this.session.nick
+    }
+  }
+
+  saveSettings(): void {
+    this.writeJson('settings.json', this.settings)
+  }
+
+  saveProgress(): void {
+    this.writeJson('progress.json', this.progress)
+  }
+
+  saveSession(): void {
+    const encPath = this.filePath('session.enc')
+    const plainPath = this.filePath('session.json')
+
+    if (!this.session) {
+      for (const p of [encPath, plainPath]) {
+        try {
+          if (fs.existsSync(p)) fs.unlinkSync(p)
+        } catch {
+          // ignore
+        }
+      }
+      return
+    }
+
+    try {
+      if (safeStorage.isEncryptionAvailable()) {
+        fs.mkdirSync(path.dirname(encPath), { recursive: true })
+        const encrypted = safeStorage.encryptString(JSON.stringify(this.session))
+        fs.writeFileSync(encPath, encrypted, { mode: 0o600 })
+        if (process.platform !== 'win32') {
+          try {
+            fs.chmodSync(encPath, 0o600)
+          } catch {
+            // ignore
+          }
+        }
+        if (fs.existsSync(plainPath)) {
+          try {
+            fs.unlinkSync(plainPath)
+          } catch {
+            // ignore
+          }
+        }
+        return
+      }
+    } catch {
+      // fall back to 0600 file when OS keyring is unavailable
+    }
+
+    this.writeJson('session.json', this.session, 0o600)
+  }
+
+  savePlan(): void {
+    this.writeJson('plan.json', this.plan)
+  }
+
+  savePreferences(): void {
+    this.writeJson('preferences.json', this.preferences)
+  }
+
+  saveDashboard(): void {
+    this.writeJson('dashboard.json', this.dashboard)
+  }
+}

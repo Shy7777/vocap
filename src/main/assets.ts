@@ -1,0 +1,474 @@
+// Runtime cache-backed wordbook & entry manager — zero bundled copyrighted assets.
+import { app } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import type {
+  AccentType,
+  BookMeta,
+  CacheStats,
+  ChapterItem,
+  DictLookupResult,
+  WordDetail,
+  WordItem,
+  WordMetaPatch,
+  WordSense
+} from '@shared/types'
+import { downloadAndParseWordbook, fetchAndDecodeZpk, type ParsedWordbook } from './bookLoader'
+
+interface CachedMetaEntry {
+  us: string
+  uk: string
+  senses: WordSense[]
+}
+
+const FREE_DICT_URL = 'https://api.dictionaryapi.dev/api/v2/entries/en/'
+const PREFETCH_CONCURRENCY = 3
+const PREFETCH_GAP_MS = 120
+
+export class VocapAssets {
+  private cacheRoot: string
+  private booksDir: string
+  private detailsDir: string
+  private audioDir: string
+  private tmpDir: string
+  private metaIndexPath: string
+  private dictCachePath: string
+
+  private activeBook: ParsedWordbook = {
+    meta: { book: '', name: '未选择词书', bookId: 0, count: 0 },
+    words: [],
+    chapters: [],
+    hasNativeChapters: false,
+    mainWordMap: {}
+  }
+
+  private wordById = new Map<number, WordItem>()
+  private metaIndex: Record<string, CachedMetaEntry> = {}
+  private dictCache: Record<string, DictLookupResult> = {}
+  private detailMem = new Map<number, WordDetail>()
+  private inFlight = new Map<number, Promise<WordDetail | null>>()
+  private prefetchQueue: number[] = []
+  private prefetchQueuedSet = new Set<number>()
+  private prefetchActive = 0
+  private metaDirty = false
+  private metaSaveTimer: NodeJS.Timeout | null = null
+  private onMetaUpdated?: (patches: WordMetaPatch[]) => void
+
+  constructor(onMetaUpdated?: (patches: WordMetaPatch[]) => void) {
+    this.onMetaUpdated = onMetaUpdated
+    this.cacheRoot = path.join(app.getPath('userData'), 'cache')
+    this.booksDir = path.join(this.cacheRoot, 'books')
+    this.detailsDir = path.join(this.cacheRoot, 'details')
+    this.audioDir = path.join(this.cacheRoot, 'audio')
+    this.tmpDir = path.join(this.cacheRoot, 'tmp')
+    this.metaIndexPath = path.join(this.cacheRoot, 'word-meta.json')
+    this.dictCachePath = path.join(this.cacheRoot, 'dict-lookup.json')
+
+    for (const d of [this.cacheRoot, this.booksDir, this.detailsDir, this.audioDir, this.tmpDir]) {
+      fs.mkdirSync(d, { recursive: true })
+    }
+
+    this.metaIndex = this.readJson<Record<string, CachedMetaEntry>>(this.metaIndexPath, {})
+    this.dictCache = this.readJson<Record<string, DictLookupResult>>(this.dictCachePath, {})
+  }
+
+  private readJson<T>(filePath: string, fallback: T): T {
+    try {
+      return JSON.parse(fs.readFileSync(filePath, 'utf8')) as T
+    } catch {
+      return fallback
+    }
+  }
+
+  private writeJson(filePath: string, data: unknown): void {
+    try {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true })
+      fs.writeFileSync(filePath, JSON.stringify(data), 'utf8')
+    } catch (err) {
+      console.error(`[assets] failed writing ${path.basename(filePath)}:`, err)
+    }
+  }
+
+  private scheduleSaveMetaIndex(): void {
+    this.metaDirty = true
+    if (this.metaSaveTimer) return
+    this.metaSaveTimer = setTimeout(() => {
+      this.metaSaveTimer = null
+      if (this.metaDirty) {
+        this.metaDirty = false
+        this.writeJson(this.metaIndexPath, this.metaIndex)
+      }
+    }, 800)
+  }
+
+  flushCaches(): void {
+    if (this.metaSaveTimer) {
+      clearTimeout(this.metaSaveTimer)
+      this.metaSaveTimer = null
+    }
+    if (this.metaDirty) {
+      this.metaDirty = false
+      this.writeJson(this.metaIndexPath, this.metaIndex)
+    }
+  }
+
+  private bookCacheFile(code: string, version?: number): string {
+    const safeCode = code.replace(/[^A-Za-z0-9_-]/g, '_')
+    const ver = Math.max(1, Number(version) || 1)
+    return path.join(this.booksDir, `${safeCode}_v${ver}.json`)
+  }
+
+  private applyBook(parsed: ParsedWordbook): void {
+    // Hydrate words with any already-cached phonetics & senses from local word-meta.json
+    const hydratedWords = parsed.words.map((w) => {
+      const m = this.metaIndex[String(w.id)]
+      if (!m) return w
+      return {
+        ...w,
+        us: m.us || w.us,
+        uk: m.uk || w.uk,
+        senses: m.senses?.length ? m.senses : w.senses
+      }
+    })
+    this.activeBook = {
+      ...parsed,
+      meta: {
+        ...parsed.meta,
+        hasNativeChapters: parsed.hasNativeChapters
+      },
+      words: hydratedWords
+    }
+    this.wordById.clear()
+    for (const w of hydratedWords) {
+      this.wordById.set(w.id, w)
+    }
+    // Reset pending prefetch queue from previous book
+    this.prefetchQueue = []
+    this.prefetchQueuedSet.clear()
+  }
+
+  loadCachedBook(code: string, version?: number): boolean {
+    if (!code) return false
+    const exact = this.bookCacheFile(code, version)
+    let targetPath: string | null = fs.existsSync(exact) ? exact : null
+    if (!targetPath) {
+      const safePrefix = `${code.replace(/[^A-Za-z0-9_-]/g, '_')}_v`
+      try {
+        const hit = fs
+          .readdirSync(this.booksDir)
+          .filter((f) => f.startsWith(safePrefix) && f.endsWith('.json'))
+          .sort()
+          .pop()
+        if (hit) targetPath = path.join(this.booksDir, hit)
+      } catch {
+        // ignore
+      }
+    }
+    if (!targetPath) return false
+    const parsed = this.readJson<ParsedWordbook | null>(targetPath, null)
+    if (!parsed || !Array.isArray(parsed.words) || parsed.words.length === 0) return false
+    this.applyBook(parsed)
+    return true
+  }
+
+  async ensureBook(meta: {
+    bookId: number
+    code: string
+    name: string
+    version?: number
+  }): Promise<{ ok: boolean; error?: string }> {
+    if (!meta.code || meta.code === 'V3_NEW_WORD') {
+      return { ok: false, error: '该词书不支持离线包下载' }
+    }
+    const cacheFile = this.bookCacheFile(meta.code, meta.version)
+    if (fs.existsSync(cacheFile)) {
+      const cached = this.readJson<ParsedWordbook | null>(cacheFile, null)
+      if (cached && Array.isArray(cached.words) && cached.words.length > 0) {
+        // Keep latest display name / bookId synced
+        cached.meta.bookId = meta.bookId || cached.meta.bookId
+        if (meta.name) cached.meta.name = meta.name
+        this.applyBook(cached)
+        return { ok: true }
+      }
+    }
+
+    try {
+      const parsed = await downloadAndParseWordbook(meta, this.tmpDir)
+      this.writeJson(cacheFile, parsed)
+      this.applyBook(parsed)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  }
+
+  hasLoadedBook(): boolean {
+    return this.activeBook.words.length > 0
+  }
+
+  getBookMeta(): BookMeta {
+    return this.activeBook.meta
+  }
+
+  getWords(): WordItem[] {
+    return this.activeBook.words
+  }
+
+  getChapters(): ChapterItem[] {
+    return this.activeBook.chapters || []
+  }
+
+  private readCachedDetail(id: number): WordDetail | null {
+    const inMem = this.detailMem.get(id)
+    if (inMem) return inMem
+    const p = path.join(this.detailsDir, `${id}.json`)
+    if (!fs.existsSync(p)) return null
+    const parsed = this.readJson<WordDetail | null>(p, null)
+    if (parsed) {
+      this.detailMem.set(id, parsed)
+    }
+    return parsed
+  }
+
+  private mergeDetailIntoWord(id: number, detail: WordDetail): WordMetaPatch | null {
+    const w = this.wordById.get(id)
+    const patch: WordMetaPatch = {
+      id,
+      us: detail.us || w?.us || '',
+      uk: detail.uk || w?.uk || '',
+      senses: detail.senses?.length ? detail.senses : w?.senses || []
+    }
+    if (patch.senses.length || patch.us || patch.uk) {
+      this.metaIndex[String(id)] = {
+        us: patch.us,
+        uk: patch.uk,
+        senses: patch.senses
+      }
+      this.scheduleSaveMetaIndex()
+    }
+    if (w) {
+      const changed =
+        w.us !== patch.us ||
+        w.uk !== patch.uk ||
+        (w.senses?.length || 0) !== patch.senses.length ||
+        w.senses?.[0]?.i !== patch.senses[0]?.i
+      w.us = patch.us
+      w.uk = patch.uk
+      w.senses = patch.senses
+      if (changed) return patch
+    }
+    return null
+  }
+
+  async getDetail(id: number): Promise<WordDetail | null> {
+    const numId = Number(id)
+    if (!Number.isFinite(numId) || numId <= 0) return null
+
+    const cached = this.readCachedDetail(numId)
+    if (cached) {
+      const patch = this.mergeDetailIntoWord(numId, cached)
+      if (patch) this.onMetaUpdated?.([patch])
+      return cached
+    }
+
+    const existing = this.inFlight.get(numId)
+    if (existing) return existing
+
+    const wordItem = this.wordById.get(numId)
+    if (!wordItem?.zpk) return null
+
+    const task = (async (): Promise<WordDetail | null> => {
+      try {
+        const mainWord = this.activeBook.mainWordMap[String(numId)] || ''
+        const decoded = await fetchAndDecodeZpk(wordItem.zpk, numId, [
+          mainWord,
+          wordItem.w,
+          wordItem.w.toLowerCase()
+        ])
+        if (!decoded) return null
+
+        this.detailMem.set(numId, decoded.detail)
+        this.writeJson(path.join(this.detailsDir, `${numId}.json`), decoded.detail)
+
+        if (decoded.audioUs) {
+          fs.writeFileSync(path.join(this.audioDir, `${numId}.us.mp3`), decoded.audioUs)
+        }
+        if (decoded.audioUk) {
+          fs.writeFileSync(path.join(this.audioDir, `${numId}.uk.mp3`), decoded.audioUk)
+        }
+
+        const patch = this.mergeDetailIntoWord(numId, decoded.detail)
+        if (patch) {
+          this.onMetaUpdated?.([patch])
+        }
+        return decoded.detail
+      } catch {
+        return null
+      } finally {
+        this.inFlight.delete(numId)
+      }
+    })()
+
+    this.inFlight.set(numId, task)
+    return task
+  }
+
+  enqueuePrefetch(ids: number[]): void {
+    for (const raw of ids) {
+      const id = Number(raw)
+      if (!Number.isFinite(id) || id <= 0) continue
+      if (this.prefetchQueuedSet.has(id)) continue
+      if (this.detailMem.has(id)) continue
+      const p = path.join(this.detailsDir, `${id}.json`)
+      if (fs.existsSync(p)) {
+        // Hydrate word meta quickly from disk if missing in memory
+        const w = this.wordById.get(id)
+        if (w && !w.senses?.length) {
+          const d = this.readCachedDetail(id)
+          if (d) {
+            const patch = this.mergeDetailIntoWord(id, d)
+            if (patch) this.onMetaUpdated?.([patch])
+          }
+        }
+        continue
+      }
+      if (!this.wordById.get(id)?.zpk) continue
+      this.prefetchQueuedSet.add(id)
+      this.prefetchQueue.push(id)
+    }
+    this.drainPrefetch()
+  }
+
+  private drainPrefetch(): void {
+    while (this.prefetchActive < PREFETCH_CONCURRENCY && this.prefetchQueue.length > 0) {
+      const id = this.prefetchQueue.shift()
+      if (id == null) break
+      this.prefetchActive += 1
+      void this.getDetail(id).finally(() => {
+        this.prefetchQueuedSet.delete(id)
+        setTimeout(() => {
+          this.prefetchActive = Math.max(0, this.prefetchActive - 1)
+          this.drainPrefetch()
+        }, PREFETCH_GAP_MS)
+      })
+    }
+  }
+
+  async getAudioBase64(id: number | string, kind: AccentType): Promise<string | null> {
+    const numId = Number(id)
+    if (!Number.isFinite(numId) || numId <= 0) return null
+    const fn = `${numId}.${kind === 'UK' ? 'uk' : 'us'}.mp3`
+    const filePath = path.join(this.audioDir, fn)
+    if (fs.existsSync(filePath)) {
+      try {
+        return fs.readFileSync(filePath).toString('base64')
+      } catch {
+        return null
+      }
+    }
+    // Extract word mp3 on demand from zpk and cache locally
+    await this.getDetail(numId)
+    if (fs.existsSync(filePath)) {
+      try {
+        return fs.readFileSync(filePath).toString('base64')
+      } catch {
+        return null
+      }
+    }
+    return null
+  }
+
+  // Zero bundled proprietary letter audio; renderer cleanly uses system TTS for letter spell-out
+  getAlphabetBase64(): string | null {
+    return null
+  }
+
+  async lookupWord(rawWord: string): Promise<DictLookupResult | null> {
+    const q = String(rawWord || '')
+      .trim()
+      .replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '')
+    if (!q) return null
+    const low = q.toLowerCase()
+
+    // 1. Active wordbook exact match
+    const inBook = this.activeBook.words.find((w) => w.w.toLowerCase() === low)
+    if (inBook) {
+      if (!inBook.senses?.length) {
+        await this.getDetail(inBook.id)
+      }
+      if (inBook.senses?.length) {
+        return {
+          query: q,
+          word: inBook.w,
+          us: inBook.us,
+          uk: inBook.uk,
+          senses: inBook.senses
+        }
+      }
+    }
+
+    // 2. Local lookup cache
+    if (this.dictCache[low]) {
+      return { ...this.dictCache[low], query: q }
+    }
+
+    // 3. Free open English dictionary API (cached locally)
+    try {
+      const res = await fetch(`${FREE_DICT_URL}${encodeURIComponent(low)}`, {
+        signal: AbortSignal.timeout(8000)
+      })
+      if (!res.ok) return null
+      const json = (await res.json()) as Array<{
+        word?: string
+        phonetic?: string
+        phonetics?: Array<{ text?: string }>
+        meanings?: Array<{ partOfSpeech?: string; definitions?: Array<{ definition?: string }> }>
+      }>
+      const first = Array.isArray(json) ? json[0] : null
+      if (!first) return null
+      const ipa = (first.phonetic || first.phonetics?.find((p) => p.text)?.text || '').replace(
+        /^\/|\/$/g,
+        ''
+      )
+      const senses: WordSense[] = []
+      for (const m of first.meanings || []) {
+        const def = m.definitions?.[0]?.definition?.trim()
+        if (def) {
+          senses.push({ p: m.partOfSpeech ? `${m.partOfSpeech}.` : '', i: def })
+        }
+        if (senses.length >= 2) break
+      }
+      if (!senses.length) return null
+      const result: DictLookupResult = {
+        query: q,
+        word: first.word || q,
+        us: ipa,
+        uk: ipa,
+        senses
+      }
+      this.dictCache[low] = result
+      this.writeJson(this.dictCachePath, this.dictCache)
+      return result
+    } catch {
+      return null
+    }
+  }
+
+  getCacheStats(): CacheStats {
+    let audio = 0
+    let words = 0
+    try {
+      for (const file of fs.readdirSync(this.audioDir)) {
+        audio += fs.statSync(path.join(this.audioDir, file)).size
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      words = fs.readdirSync(this.detailsDir).filter((f) => f.endsWith('.json')).length
+    } catch {
+      // ignore
+    }
+    return { audio, words }
+  }
+}

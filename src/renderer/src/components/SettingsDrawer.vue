@@ -1,0 +1,674 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref } from 'vue'
+import {
+  CloudUpload,
+  Download,
+  HardDrive,
+  Keyboard,
+  LogOut,
+  RefreshCw,
+  RotateCcw,
+  Settings as SettingsIcon,
+  ShieldCheck,
+  SlidersHorizontal,
+  UserCheck,
+  X
+} from '@lucide/vue'
+import type {
+  AccentType,
+  CacheStats,
+  SessionPublic,
+  Settings,
+  StudyPlan,
+  StudyPreferences
+} from '@shared/types'
+import { Button } from '@renderer/components/ui/button'
+import { Badge } from '@renderer/components/ui/badge'
+import { Card } from '@renderer/components/ui/card'
+import { Input } from '@renderer/components/ui/input'
+import { Slider } from '@renderer/components/ui/slider'
+import { Switch } from '@renderer/components/ui/switch'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@renderer/components/ui/tabs'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@renderer/components/ui/select'
+import { formatBytes } from '@renderer/utils/date'
+import { useWindowDrag } from '@renderer/composables/useWindowDrag'
+
+const props = defineProps<{
+  settings: Settings
+  preferences: StudyPreferences
+  session: SessionPublic | null
+  plan: StudyPlan | null
+  cache: CacheStats
+  learnedCount: number
+  totalCount: number
+  syncing: boolean
+}>()
+
+const emit = defineEmits<{
+  close: []
+  previewSettings: [partial: Partial<Settings>]
+  saveSettings: [partial: Partial<Settings>]
+  savePreferences: [partial: Partial<StudyPreferences>]
+  sync: []
+  logout: []
+  loginSuccess: [session: SessionPublic]
+}>()
+
+function onOpacityPreview(key: 'capsuleOpacity' | 'cardOpacity', values?: number[]): void {
+  const pct = values?.[0]
+  if (typeof pct !== 'number') return
+  emit('previewSettings', { [key]: Math.round(pct) / 100 })
+}
+
+function onOpacityCommit(key: 'capsuleOpacity' | 'cardOpacity', values?: number[]): void {
+  const pct = values?.[0]
+  if (typeof pct !== 'number') return
+  emit('saveSettings', { [key]: Math.round(pct) / 100 })
+}
+
+const activeTab = ref('account')
+const exporting = ref(false)
+const exportMsg = ref('')
+const exportErr = ref(false)
+const { onHeaderMouseDown } = useWindowDrag()
+const phone = ref('')
+const code = ref('')
+const loginMsg = ref('')
+const loginErr = ref(false)
+const sendingCode = ref(false)
+const loggingIn = ref(false)
+const countdown = ref(0)
+let countdownTimer: ReturnType<typeof setInterval> | null = null
+
+const cacheSummary = computed(() =>
+  props.cache.audio || props.cache.words
+    ? `${formatBytes(props.cache.audio)} 音频 · ${props.cache.words} 词已缓存`
+    : '按需拉取并缓存至本机'
+)
+
+const isMac = computed(
+  () => typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent)
+)
+const isLinux = computed(
+  () => typeof navigator !== 'undefined' && /linux/i.test(navigator.platform || navigator.userAgent)
+)
+
+const prefItems: Array<{ key: keyof StudyPreferences; label: string; desc: string }> = [
+  { key: 'auto_pronounce', label: '学习时自动发音', desc: '切词时自动朗读单词发音' },
+  { key: 'sentence_translation', label: '显示例句中文翻译', desc: '默认展示原声例句中文字幕' },
+  { key: 'split_word_when_study', label: '学习时展示音节拆分', desc: '辅助拼读记忆长单词' },
+  { key: 'listen_word_choice_quiz', label: '开启听音选义题型', desc: '强化听力词汇反应速度' },
+  { key: 'choice_quiz_detail', label: '选择题易混词辨析', desc: '答错后展示混淆项辨析' },
+  { key: 'spelling_quiz_learn', label: '新学词拼写测验', desc: '新学流程中加入拼写考察' },
+  { key: 'spelling_quiz_review', label: '复习词拼写测验', desc: '复习流程中加入拼写考察' },
+  {
+    key: 'auto_pronounce_sent_sentence',
+    label: '自动播放例句原声',
+    desc: '展开例句卡片时自动播放'
+  },
+  { key: 'spelling_practice', label: '拼写练习模式', desc: '允许使用完整拼写练习' }
+]
+
+async function exportOverview(): Promise<void> {
+  if (exporting.value) return
+  exporting.value = true
+  exportErr.value = false
+  exportMsg.value = '正在获取概览数据…'
+  try {
+    const res = await window.api.exportOverview()
+    if (res.ok && res.canceled) {
+      exportMsg.value = ''
+    } else if (res.ok) {
+      exportMsg.value = `已导出：${res.path}`
+      exportErr.value = false
+    } else {
+      exportMsg.value = `导出失败：${res.error || '未知错误'}`
+      exportErr.value = true
+    }
+  } catch (err) {
+    exportMsg.value = `导出失败：${err instanceof Error ? err.message : String(err)}`
+    exportErr.value = true
+  } finally {
+    exporting.value = false
+  }
+}
+
+async function sendCode(): Promise<void> {
+  const p = phone.value.trim()
+  if (!/^1\d{10}$/.test(p)) {
+    loginMsg.value = '请输入正确的 11 位手机号'
+    loginErr.value = true
+    return
+  }
+  sendingCode.value = true
+  loginErr.value = false
+  loginMsg.value = '正在发送验证码…'
+  try {
+    const res = await window.api.loginSend(p)
+    if (res.rc === 200) {
+      loginMsg.value = '验证码已发送，请查收短信'
+      countdown.value = 60
+      if (countdownTimer) clearInterval(countdownTimer)
+      countdownTimer = setInterval(() => {
+        countdown.value -= 1
+        if (countdown.value <= 0 && countdownTimer) {
+          clearInterval(countdownTimer)
+          countdownTimer = null
+        }
+      }, 1000)
+    } else {
+      loginErr.value = true
+      loginMsg.value = `发送失败：${res.msg || `rc ${res.rc}`}`
+    }
+  } catch (err) {
+    loginErr.value = true
+    loginMsg.value = `网络异常：${String(err)}`
+  } finally {
+    sendingCode.value = false
+  }
+}
+
+async function doLogin(): Promise<void> {
+  const p = phone.value.trim()
+  const c = code.value.trim()
+  if (!/^1\d{10}$/.test(p) || c.length < 4) {
+    loginErr.value = true
+    loginMsg.value = '请填写手机号和短信验证码'
+    return
+  }
+  loggingIn.value = true
+  loginErr.value = false
+  loginMsg.value = '正在登录并同步计划…'
+  try {
+    const res = await window.api.loginVerify(p, c)
+    if (res.ok && res.session) {
+      loginMsg.value = '登录成功！'
+      code.value = ''
+      emit('loginSuccess', res.session)
+    } else {
+      loginErr.value = true
+      loginMsg.value = `登录失败：${res.msg || '验证码错误或已过期'}`
+    }
+  } catch (err) {
+    loginErr.value = true
+    loginMsg.value = `登录异常：${String(err)}`
+  } finally {
+    loggingIn.value = false
+  }
+}
+
+function togglePref(key: keyof StudyPreferences, checked: boolean): void {
+  emit('savePreferences', { [key]: checked ? '1' : '0' } as Partial<StudyPreferences>)
+}
+
+function resetPos(): void {
+  void window.api.resetPosition()
+}
+
+onUnmounted(() => {
+  if (countdownTimer) clearInterval(countdownTimer)
+})
+</script>
+
+<template>
+  <div class="lexis-drawer-surface fixed inset-0 z-30 flex flex-col overflow-hidden rounded-[22px]">
+    <!-- Header -->
+    <div
+      class="flex items-center justify-between border-b border-white/[0.08] px-4 py-3 cursor-grab active:cursor-grabbing"
+      @mousedown="onHeaderMouseDown"
+    >
+      <div class="flex items-center gap-2">
+        <SettingsIcon class="h-4 w-4 text-primary" />
+        <h2 class="text-sm font-semibold tracking-tight">偏好与设置</h2>
+      </div>
+      <Button variant="ghost" size="icon-sm" data-act="close-settings" @click="emit('close')">
+        <X class="h-4 w-4" />
+      </Button>
+    </div>
+
+    <Tabs v-model="activeTab" class="flex min-h-0 flex-1 flex-col">
+      <div class="px-4 pt-3">
+        <TabsList class="grid w-full grid-cols-3">
+          <TabsTrigger value="account">账号同步</TabsTrigger>
+          <TabsTrigger value="window">窗口交互</TabsTrigger>
+          <TabsTrigger value="prefs">学习偏好</TabsTrigger>
+        </TabsList>
+      </div>
+
+      <div class="lexis-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        <!-- Tab 1: Account -->
+        <TabsContent value="account" class="space-y-3">
+          <template v-if="session">
+            <Card class="space-y-3 p-3.5">
+              <div class="flex items-center justify-between gap-2.5">
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <div
+                    class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/20 text-primary"
+                  >
+                    <UserCheck class="h-4 w-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <div class="truncate text-sm font-semibold text-foreground">
+                      {{ session.nick || '已登录用户' }}
+                    </div>
+                    <div class="font-mono text-[11px] text-muted-foreground">
+                      UID {{ session.uid }}
+                    </div>
+                  </div>
+                </div>
+                <Badge variant="success">已连接</Badge>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="rounded-lg bg-white/[0.04] px-2.5 py-2">
+                  <div class="text-[10.5px] text-muted-foreground">每日新学计划</div>
+                  <div class="mt-0.5 font-mono font-semibold text-foreground">
+                    {{ plan ? `${plan.mainbook_daily_learn} 词 / 天` : '待同步' }}
+                  </div>
+                </div>
+                <div class="rounded-lg bg-white/[0.04] px-2.5 py-2">
+                  <div class="text-[10.5px] text-muted-foreground">已学 / 词书总词</div>
+                  <div class="mt-0.5 font-mono font-semibold text-foreground">
+                    {{ learnedCount }} / {{ totalCount }}
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between rounded-lg bg-white/[0.03] px-2.5 py-2">
+                <div class="pr-2">
+                  <div class="text-xs font-medium text-foreground">写回云端学习进度</div>
+                  <div class="text-[10.5px] text-muted-foreground">
+                    开启后标记认识、计划与时长会同步写回账号；关闭则仅读取并存本机
+                  </div>
+                </div>
+                <Switch
+                  :model-value="settings.cloudWriteSync !== false"
+                  @update:model-value="(v) => emit('saveSettings', { cloudWriteSync: !!v })"
+                />
+              </div>
+
+              <div class="flex items-center gap-2 pt-1">
+                <Button
+                  variant="soft"
+                  size="sm"
+                  class="flex-1"
+                  data-act="sync"
+                  :disabled="syncing"
+                  @click="emit('sync')"
+                >
+                  <RefreshCw class="h-3.5 w-3.5" :class="syncing ? 'animate-spin' : ''" />
+                  {{ syncing ? '同步中…' : '立即同步' }}
+                </Button>
+                <Button variant="destructive" size="sm" data-act="logout" @click="emit('logout')">
+                  <LogOut class="h-3.5 w-3.5" />
+                  退出
+                </Button>
+              </div>
+            </Card>
+          </template>
+
+          <template v-else>
+            <Card class="space-y-3 p-3.5">
+              <div>
+                <h3 class="text-xs font-semibold text-foreground">短信验证码登录</h3>
+                <p class="mt-0.5 text-[11px] text-muted-foreground">
+                  登录后可从个人账号按需加载词书，并同步学习计划、已学进度、签到与统计轨迹。
+                </p>
+              </div>
+
+              <div class="space-y-2">
+                <Input
+                  id="phone"
+                  v-model="phone"
+                  type="text"
+                  placeholder="请输入 11 位手机号"
+                  maxlength="11"
+                />
+                <div class="flex gap-2">
+                  <Input
+                    id="code"
+                    v-model="code"
+                    type="text"
+                    placeholder="6 位短信验证码"
+                    maxlength="6"
+                    class="flex-1"
+                  />
+                  <Button
+                    variant="outline"
+                    size="default"
+                    data-act="send-code"
+                    :disabled="sendingCode || countdown > 0"
+                    @click="sendCode"
+                  >
+                    {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
+                  </Button>
+                </div>
+              </div>
+
+              <Button
+                variant="default"
+                size="default"
+                class="w-full"
+                data-act="do-login"
+                :disabled="loggingIn"
+                @click="doLogin"
+              >
+                {{ loggingIn ? '登录中…' : '登录并同步' }}
+              </Button>
+
+              <p
+                v-if="loginMsg"
+                id="loginmsg"
+                class="text-[11px]"
+                :class="loginErr ? 'text-rose-400' : 'text-emerald-400'"
+              >
+                {{ loginMsg }}
+              </p>
+            </Card>
+          </template>
+
+          <Card class="flex items-center justify-between px-3 py-2.5 text-xs">
+            <span class="flex items-center gap-1.5 text-muted-foreground">
+              <HardDrive class="h-3.5 w-3.5 text-primary" />
+              本地离线缓存
+            </span>
+            <span class="font-mono text-[11px] text-foreground/85">{{ cacheSummary }}</span>
+          </Card>
+
+          <Card class="space-y-2 p-3">
+            <Button
+              variant="soft"
+              size="sm"
+              class="w-full"
+              data-act="export-overview"
+              :disabled="exporting || !session"
+              @click="exportOverview"
+            >
+              <Download class="h-3.5 w-3.5" :class="exporting ? 'animate-pulse' : ''" />
+              {{ exporting ? '正在导出…' : '导出概览数据（JSON）' }}
+            </Button>
+            <p
+              v-if="exportMsg"
+              class="break-all text-[11px] leading-relaxed"
+              :class="exportErr ? 'text-rose-400' : 'text-emerald-400'"
+            >
+              {{ exportMsg }}
+            </p>
+            <p class="text-[11px] leading-relaxed text-muted-foreground">
+              {{
+                session
+                  ? '导出「概览」学习轨迹：最近一周 + 近 48 个月的单词输入量、学习时长与汇总，可交给 AI 分析。'
+                  : '登录后可导出学习轨迹数据。'
+              }}
+            </p>
+          </Card>
+
+          <Card class="space-y-1.5 p-3 text-[11px] leading-relaxed text-muted-foreground">
+            <div class="flex items-center gap-1.5 font-medium text-foreground/90">
+              <ShieldCheck class="h-3.5 w-3.5 text-emerald-400" />
+              隐私与安全说明
+            </div>
+            <p>
+              本应用为非官方开源客户端，不内置任何词库或音频素材；会话凭据经系统加密存储（钥匙串 /
+              DPAPI）保存在本机，无任何遥测或第三方中转。
+            </p>
+          </Card>
+        </TabsContent>
+
+        <!-- Tab 2: Window & Interaction -->
+        <TabsContent value="window" class="space-y-2">
+          <!-- Opacity Sliders -->
+          <Card class="space-y-3 p-3">
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-medium text-foreground">悬浮胶囊透明度</span>
+                <span class="font-mono text-[11px] tabular-nums text-primary">
+                  {{ Math.round((settings.capsuleOpacity ?? 0.82) * 100) }}%
+                </span>
+              </div>
+              <Slider
+                :model-value="[Math.round((settings.capsuleOpacity ?? 0.82) * 100)]"
+                :min="25"
+                :max="100"
+                :step="1"
+                @update:model-value="(v) => onOpacityPreview('capsuleOpacity', v)"
+                @value-commit="(v) => onOpacityCommit('capsuleOpacity', v)"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-medium text-foreground">展开卡片透明度</span>
+                <span class="font-mono text-[11px] tabular-nums text-primary">
+                  {{ Math.round((settings.cardOpacity ?? 0.92) * 100) }}%
+                </span>
+              </div>
+              <Slider
+                :model-value="[Math.round((settings.cardOpacity ?? 0.92) * 100)]"
+                :min="45"
+                :max="100"
+                :step="1"
+                @update:model-value="(v) => onOpacityPreview('cardOpacity', v)"
+                @value-commit="(v) => onOpacityCommit('cardOpacity', v)"
+              />
+            </div>
+          </Card>
+
+          <Card class="divide-y divide-white/[0.06] overflow-hidden">
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">悬停自动展开</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  关闭时点击展开、按住直接拖动胶囊；开启时停留 0.45s 展开
+                </div>
+              </div>
+              <Switch
+                :model-value="settings.hoverExpand || settings.passThrough"
+                :disabled="settings.passThrough"
+                @update:model-value="(v) => emit('saveSettings', { hoverExpand: !!v })"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">收起时鼠标穿透</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  点击穿透到底层应用（自动启用悬停展开）
+                </div>
+              </div>
+              <Switch
+                :model-value="settings.passThrough"
+                @update:model-value="(v) => emit('saveSettings', { passThrough: !!v })"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">防截屏 / 防录屏</div>
+                <div class="text-[10.5px] text-muted-foreground">开启后共享屏幕与截图隐藏浮窗</div>
+              </div>
+              <Switch
+                :model-value="settings.contentProtection"
+                @update:model-value="(v) => emit('saveSettings', { contentProtection: !!v })"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">显示例句影视剧照</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  在原声例句卡片顶部显示电影剧照
+                </div>
+              </div>
+              <Switch
+                :model-value="settings.showExampleImage"
+                @update:model-value="(v) => emit('saveSettings', { showExampleImage: !!v })"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">切词自动发音</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  展开卡切到下一词时自动播放读音
+                </div>
+              </div>
+              <Switch
+                :model-value="settings.autoPronounce"
+                @update:model-value="(v) => emit('saveSettings', { autoPronounce: !!v })"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">离开电脑暂停轮播</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  空闲超过 {{ settings.idleSeconds }}s 自动暂停
+                </div>
+              </div>
+              <Switch
+                :model-value="settings.pauseWhenIdle"
+                @update:model-value="(v) => emit('saveSettings', { pauseWhenIdle: !!v })"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">全屏演示时自动隐藏</div>
+                <div class="text-[10.5px] text-muted-foreground">检测到全屏应用时暂时隐藏浮窗</div>
+              </div>
+              <Switch
+                :model-value="settings.autoHideFullscreen"
+                @update:model-value="(v) => emit('saveSettings', { autoHideFullscreen: !!v })"
+              />
+            </div>
+
+            <div v-if="!isLinux" class="flex items-center justify-between px-3 py-2.5">
+              <div class="text-xs font-medium text-foreground">开机自动启动</div>
+              <Switch
+                :model-value="settings.autoStart"
+                @update:model-value="(v) => emit('saveSettings', { autoStart: !!v })"
+              />
+            </div>
+          </Card>
+
+          <!-- Selects -->
+          <Card class="divide-y divide-white/[0.06] overflow-hidden">
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <span class="text-xs font-medium text-foreground">胶囊轮播间隔</span>
+              <Select
+                :model-value="String(settings.interval)"
+                @update:model-value="(v) => emit('saveSettings', { interval: Number(v) })"
+              >
+                <SelectTrigger class="w-24">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="n in [5, 8, 12, 20, 30]" :key="n" :value="String(n)">
+                    {{ n }} 秒
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <span class="text-xs font-medium text-foreground">默认发音口音</span>
+              <Select
+                :model-value="settings.accent"
+                @update:model-value="(v) => emit('saveSettings', { accent: v as AccentType })"
+              >
+                <SelectTrigger class="w-24">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="US">美音 (US)</SelectItem>
+                  <SelectItem value="UK">英音 (UK)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <span class="text-xs font-medium text-foreground">原声例句语速</span>
+              <Select
+                :model-value="String(settings.exRate)"
+                @update:model-value="(v) => emit('saveSettings', { exRate: Number(v) })"
+              >
+                <SelectTrigger class="w-24">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="0.75">0.75× 慢速</SelectItem>
+                  <SelectItem value="1">1.0× 正常</SelectItem>
+                  <SelectItem value="1.25">1.25× 快速</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </Card>
+
+          <!-- Shortcuts & Position -->
+          <Card class="divide-y divide-white/[0.06] overflow-hidden text-xs">
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <span class="flex items-center gap-1.5 text-muted-foreground">
+                <Keyboard class="h-3.5 w-3.5 text-primary" />
+                老板键显隐
+              </span>
+              <Badge variant="outline" class="font-mono">{{
+                isMac ? '⌘⇧B' : 'Ctrl+Shift+B'
+              }}</Badge>
+            </div>
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <span class="text-muted-foreground">
+                复位到右下角 ({{ isMac ? '⌘⇧L' : 'Ctrl+Shift+L' }})
+              </span>
+              <Button variant="outline" size="xs" @click="resetPos">
+                <RotateCcw class="h-3 w-3" />
+                立即复位
+              </Button>
+            </div>
+          </Card>
+        </TabsContent>
+
+        <!-- Tab 3: Study Preferences (POST 2/report/bb/preference) -->
+        <TabsContent value="prefs" class="space-y-3">
+          <div
+            class="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/[0.07] px-3 py-2 text-[11px]"
+          >
+            <span class="flex items-center gap-1.5 text-foreground/90">
+              <SlidersHorizontal class="h-3.5 w-3.5 text-primary shrink-0" />
+              更改后自动上报至云端学习偏好（关闭写回时仅保存在本机）
+            </span>
+            <Badge variant="default" class="shrink-0">v3</Badge>
+          </div>
+
+          <Card class="divide-y divide-white/[0.06] overflow-hidden">
+            <div
+              v-for="item in prefItems"
+              :key="item.key"
+              class="flex items-center justify-between gap-3 px-3 py-2.5"
+            >
+              <div class="min-w-0">
+                <div class="text-xs font-medium text-foreground">{{ item.label }}</div>
+                <div class="text-[10.5px] text-muted-foreground">{{ item.desc }}</div>
+              </div>
+              <Switch
+                :model-value="preferences[item.key] === '1'"
+                @update:model-value="(v) => togglePref(item.key, !!v)"
+              />
+            </div>
+          </Card>
+
+          <Button variant="soft" size="sm" class="w-full" @click="emit('savePreferences', {})">
+            <CloudUpload class="h-3.5 w-3.5" />
+            立即全量上报学习偏好
+          </Button>
+        </TabsContent>
+      </div>
+    </Tabs>
+  </div>
+</template>

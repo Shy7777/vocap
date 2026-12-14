@@ -1,0 +1,411 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import {
+  BarChart3,
+  BookOpen,
+  CheckCheck,
+  ChevronDown,
+  ChevronRight,
+  Headphones,
+  Library,
+  Plus,
+  Settings as SettingsIcon,
+  Star,
+  Volume2
+} from '@lucide/vue'
+import type {
+  AccentType,
+  BookMeta,
+  DetailTab,
+  QueueScope,
+  StudyMode,
+  WordDetail,
+  WordItem,
+  WordMark
+} from '@shared/types'
+import type { QuizState } from '@renderer/composables/useLexisApp'
+import { Button } from '@renderer/components/ui/button'
+import { Badge } from '@renderer/components/ui/badge'
+import { Tabs, TabsList, TabsTrigger } from '@renderer/components/ui/tabs'
+import { splitSyllables } from '@renderer/utils/syllables'
+import { useWindowDrag } from '@renderer/composables/useWindowDrag'
+import WordDetailTabs from './WordDetailTabs.vue'
+import QuizPanel from './QuizPanel.vue'
+
+const props = defineProps<{
+  word: WordItem | null
+  detail: WordDetail | null
+  book: BookMeta
+  mode: StudyMode
+  tab: DetailTab
+  queueScope: QueueScope
+  revealed: boolean
+  quiz: QuizState | null
+  fav: boolean
+  favCount: number
+  learnedCount: number
+  totalCount: number
+  dailyGoal: number
+  dailyTarget: number
+  learnedToday: number
+  dailyCompleted: boolean
+  signedInToday: boolean
+  accent: AccentType
+  exRate: number
+  showExampleImage: boolean
+  playingKey: string | null
+  queueIndex: number
+  queueLength: number
+  registerEscHandler?: (fn: () => boolean) => () => void
+}>()
+
+const emit = defineEmits<{
+  'update:mode': [mode: StudyMode]
+  'update:tab': [tab: DetailTab]
+  'update:scope': [scope: QueueScope]
+  reveal: []
+  pickQuiz: [index: number]
+  mark: [mark: WordMark]
+  next: []
+  toggleFav: []
+  openMyContent: []
+  openWordbook: []
+  openDashboard: []
+  openWalkman: []
+  openSettings: []
+  collapse: []
+  playWord: [accent: AccentType]
+  playUrl: [url: string, key: string, fallbackText?: string]
+  speak: [text: string, key: string, lemma?: string, accentOverride?: AccentType]
+  finishDaily: []
+  addExtraDaily: []
+}>()
+
+const syllableText = computed(() => {
+  if (!props.word) return ''
+  const s = splitSyllables(props.word.w)
+  return s !== props.word.w ? s : ''
+})
+
+const phoneticButtons = computed(() => {
+  const w = props.word
+  if (!w) return []
+  const usPhon = w.us || w.uk || ''
+  const ukPhon = w.uk || w.us || ''
+  const sameIpa = !!usPhon && usPhon === ukPhon
+  const order: AccentType[] = props.accent === 'UK' ? ['UK', 'US'] : ['US', 'UK']
+
+  return order.map((kind, idx) => {
+    const isPrimary = idx === 0
+    const ipa = kind === 'UK' ? ukPhon : usPhon
+    return {
+      kind,
+      label: kind === 'UK' ? '英' : '美',
+      dataSay: kind === 'UK' ? 'uk' : 'us',
+      ipa: isPrimary || !sameIpa ? ipa : '',
+      isPrimary
+    }
+  })
+})
+
+const scopeLabel = computed(() => {
+  if (props.queueScope === 'daily') {
+    if (props.dailyCompleted) return `今日已完成 ${props.learnedToday}/${props.dailyTarget} ✓`
+    return `今日 ${props.learnedToday}/${props.dailyTarget}`
+  }
+  if (props.queueScope === 'favs') return `收藏 ${props.favCount}`
+  return `全书 ${props.learnedCount}/${props.totalCount}`
+})
+
+function cycleScope(): void {
+  const order: QueueScope[] = ['daily', 'favs', 'all']
+  const next = order[(order.indexOf(props.queueScope) + 1) % order.length]
+  if (next === 'favs' && props.favCount === 0) {
+    emit('update:scope', 'all')
+    return
+  }
+  emit('update:scope', next)
+}
+
+const { onHeaderMouseDown } = useWindowDrag()
+</script>
+
+<template>
+  <div class="lexis-card-surface fixed inset-0 flex flex-col overflow-hidden rounded-[22px]">
+    <!-- Header (draggable empty area) -->
+    <div class="px-4 pt-3.5 pb-2 cursor-grab active:cursor-grabbing" @mousedown="onHeaderMouseDown">
+      <!-- Micro utility bar -->
+      <div class="mb-2 flex items-center justify-between gap-1.5">
+        <div class="flex min-w-0 items-center gap-1.5">
+          <button
+            type="button"
+            class="cursor-pointer rounded-full focus:outline-none"
+            data-act="book-badge"
+            title="打开在学词书词表"
+            @click="emit('openWordbook')"
+          >
+            <Badge
+              variant="secondary"
+              class="max-w-[108px] gap-1 truncate text-[10px] hover:border-primary/40"
+            >
+              <BookOpen class="h-2.5 w-2.5 text-primary shrink-0" />
+              <span class="truncate">{{ book.name }}</span>
+            </Badge>
+          </button>
+          <button
+            type="button"
+            class="rounded-md border px-1.5 py-0.5 font-mono text-[10px] tabular-nums transition-colors cursor-pointer shrink-0"
+            :class="
+              queueScope === 'daily' && dailyCompleted
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:border-emerald-400/60'
+                : 'border-white/10 bg-white/[0.04] text-muted-foreground hover:border-white/20 hover:text-foreground'
+            "
+            title="点击切换学习队列（今日计划 / 收藏 / 全部）"
+            @click="cycleScope"
+          >
+            {{ scopeLabel }}
+          </button>
+        </div>
+
+        <div class="flex items-center gap-0 shrink-0">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-act="my-content"
+            title="我的内容（随身听 / 听写 / 在学词书）"
+            @click="emit('openMyContent')"
+          >
+            <Library class="h-3.5 w-3.5 text-primary" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-act="walkman"
+            title="随身听"
+            @click="emit('openWalkman')"
+          >
+            <Headphones class="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-act="fav"
+            :class="fav ? 'text-primary hover:text-primary' : ''"
+            title="收藏单词 (S)"
+            @click="emit('toggleFav')"
+          >
+            <Star class="h-3.5 w-3.5" :class="fav ? 'fill-primary' : ''" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-act="dashboard"
+            class="relative"
+            title="我的学习与签到日历"
+            @click="emit('openDashboard')"
+          >
+            <BarChart3 class="h-3.5 w-3.5" />
+            <span
+              v-if="!signedInToday"
+              class="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary"
+            />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-act="settings"
+            title="设置与同步"
+            @click="emit('openSettings')"
+          >
+            <SettingsIcon class="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-act="collapse"
+            title="收起为悬浮胶囊"
+            @click="emit('collapse')"
+          >
+            <ChevronDown class="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      <!-- Word Hero -->
+      <div v-if="word">
+        <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          <h1
+            class="text-[28px] font-bold tracking-tight leading-tight text-foreground select-text"
+          >
+            {{ word.w }}
+          </h1>
+          <span v-if="syllableText" class="text-xs tracking-wider text-muted-foreground/70">
+            {{ syllableText }}
+          </span>
+        </div>
+
+        <div class="mt-1.5 flex flex-wrap items-center gap-2">
+          <button
+            v-for="item in phoneticButtons"
+            :key="item.kind"
+            type="button"
+            :data-say="item.dataSay"
+            class="inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-xs transition-colors cursor-pointer"
+            :class="
+              playingKey === `word:${word.id}:${item.kind}`
+                ? 'border-primary/60 bg-primary/20 text-primary'
+                : item.isPrimary
+                  ? 'border-primary/25 bg-primary/[0.08] text-foreground/90 hover:border-primary/45'
+                  : 'border-white/[0.08] bg-white/[0.04] text-muted-foreground hover:border-white/20 hover:text-foreground'
+            "
+            :title="`播放${item.label}音 (${item.kind})`"
+            @click="emit('playWord', item.kind)"
+          >
+            <span
+              class="rounded px-1 text-[9.5px] font-medium"
+              :class="item.isPrimary ? 'bg-primary/20 text-primary' : 'bg-white/10 text-white/70'"
+            >
+              {{ item.label }}
+            </span>
+            <span v-if="item.ipa" class="font-mono text-[11.5px]">/{{ item.ipa }}/</span>
+            <Volume2 class="h-3 w-3 text-primary" />
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Daily plan completed banner -->
+    <div
+      v-if="dailyCompleted && queueScope === 'daily'"
+      class="mx-4 mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1.5"
+    >
+      <span class="flex items-center gap-1.5 text-[11px] font-medium text-emerald-200 truncate">
+        <CheckCheck class="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+        今日新学计划已完成（{{ learnedToday }} 词）
+      </span>
+      <div class="flex items-center gap-1 shrink-0">
+        <Button
+          variant="outline"
+          size="xs"
+          class="h-6 border-emerald-400/35 px-1.5 text-[10.5px] text-emerald-200"
+          @click="emit('addExtraDaily')"
+        >
+          <Plus class="h-2.5 w-2.5" />
+          加量 {{ dailyGoal }}
+        </Button>
+        <Button
+          variant="soft"
+          size="xs"
+          class="h-6 px-1.5 text-[10.5px]"
+          @click="emit('openWalkman')"
+        >
+          随身听
+        </Button>
+      </div>
+    </div>
+
+    <!-- Mode Switcher (shadcn-vue Tabs) -->
+    <div class="px-4 pt-1">
+      <Tabs
+        :model-value="mode"
+        @update:model-value="(val) => emit('update:mode', val as StudyMode)"
+      >
+        <TabsList class="grid w-full grid-cols-3">
+          <TabsTrigger value="browse" data-mode="browse">浏览</TabsTrigger>
+          <TabsTrigger value="recall" data-mode="recall">回忆</TabsTrigger>
+          <TabsTrigger value="quiz" data-mode="quiz">四选一</TabsTrigger>
+        </TabsList>
+      </Tabs>
+    </div>
+
+    <!-- Main Body -->
+    <QuizPanel v-if="mode === 'quiz' && word" :quiz="quiz" @pick="(i) => emit('pickQuiz', i)" />
+    <WordDetailTabs
+      v-else-if="word"
+      :word="word"
+      :detail="detail"
+      :mode="mode"
+      :tab="tab"
+      :revealed="revealed"
+      :accent="accent"
+      :ex-rate="exRate"
+      :show-example-image="showExampleImage"
+      :playing-key="playingKey"
+      :register-esc-handler="registerEscHandler"
+      @update:tab="(t) => emit('update:tab', t)"
+      @reveal="emit('reveal')"
+      @play-url="(url, key, fallbackText) => emit('playUrl', url, key, fallbackText)"
+      @speak="(text, key, lemma, acc) => emit('speak', text, key, lemma, acc)"
+    />
+    <div
+      v-else
+      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center"
+    >
+      <p class="text-sm font-medium text-foreground">正在拉取词书数据…</p>
+      <p class="text-xs leading-relaxed text-muted-foreground">
+        首次启动将自动从云端获取词书并缓存在本机，也可以打开「我的学习」自由切换词书或登录同步。
+      </p>
+      <div class="mt-1 flex items-center gap-2">
+        <Button variant="soft" size="sm" @click="emit('openDashboard')">选择词书</Button>
+        <Button variant="outline" size="sm" @click="emit('openSettings')">登录账号</Button>
+      </div>
+    </div>
+
+    <!-- Footer Mark Bar -->
+    <div class="border-t border-white/[0.08] bg-black/20 px-3.5 py-2.5">
+      <div class="grid grid-cols-5 gap-1.5">
+        <Button
+          variant="outline"
+          size="sm"
+          data-mark="known"
+          class="h-8 border-emerald-500/20 bg-emerald-500/[0.08] text-emerald-300 hover:border-emerald-400/40 hover:bg-emerald-500/20"
+          title="熟 (+7天, 快捷键 1)"
+          @click="emit('mark', 'known')"
+        >
+          熟
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          data-mark="familiar"
+          class="h-8 border-sky-500/20 bg-sky-500/[0.08] text-sky-300 hover:border-sky-400/40 hover:bg-sky-500/20"
+          title="认识 (+1天, 快捷键 2)"
+          @click="emit('mark', 'familiar')"
+        >
+          认识
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          data-mark="fuzzy"
+          class="h-8 border-amber-500/20 bg-amber-500/[0.08] text-amber-300 hover:border-amber-400/40 hover:bg-amber-500/20"
+          title="模糊 (队尾重练, 快捷键 3)"
+          @click="emit('mark', 'fuzzy')"
+        >
+          模糊
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          data-mark="unknown"
+          class="h-8 border-rose-500/20 bg-rose-500/[0.08] text-rose-300 hover:border-rose-400/40 hover:bg-rose-500/20"
+          title="不认识 (队尾重练, 快捷键 4)"
+          @click="emit('mark', 'unknown')"
+        >
+          不认识
+        </Button>
+        <Button
+          variant="soft"
+          size="sm"
+          data-mark="next"
+          class="h-8 gap-0.5 font-semibold"
+          title="下一词 (Enter / →)"
+          @click="emit('next')"
+        >
+          下一词
+          <ChevronRight class="h-3 w-3" />
+        </Button>
+      </div>
+    </div>
+  </div>
+</template>

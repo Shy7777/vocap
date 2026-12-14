@@ -1,0 +1,75 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type {
+  AccentType,
+  AppState,
+  LexisApi,
+  Settings,
+  StudyPreferences,
+  WordMark,
+  WordMetaPatch
+} from '@shared/types'
+
+function subscribe<T>(channel: string, fn: (data: T) => void): () => void {
+  const listener = (_event: Electron.IpcRendererEvent, data: T): void => fn(data)
+  ipcRenderer.on(channel, listener)
+  return () => {
+    ipcRenderer.removeListener(channel, listener)
+  }
+}
+
+const api: LexisApi = {
+  getState: () => ipcRenderer.invoke('get-state'),
+  getDetail: (id: number) => ipcRenderer.invoke('get-detail', id),
+  lookupWord: (word: string) => ipcRenderer.invoke('lookup-word', word),
+  getAudio: (id: number, kind: AccentType) => ipcRenderer.invoke('get-audio', { id, kind }),
+  getAlphabet: (clipKey: string) => ipcRenderer.invoke('get-alphabet', clipKey),
+  fetchRemoteAudio: (url: string) => ipcRenderer.invoke('fetch-remote-audio', url),
+  synthesizeTts: (type: 1 | 2, content: string, word: string) =>
+    ipcRenderer.invoke('synthesize-tts', { type, content, word }),
+  setCollapsed: (v: boolean) => ipcRenderer.invoke('set-collapsed', v),
+  wantMouse: (v: boolean) => ipcRenderer.invoke('want-mouse', v),
+  mark: (id: number, word: string, mark: WordMark) =>
+    ipcRenderer.invoke('mark', { id, word, mark }),
+  fav: (id: number, on: boolean) => ipcRenderer.invoke('fav', { id, on }),
+  saveSettings: (s: Partial<Settings>) => ipcRenderer.invoke('save-settings', s),
+  loginSend: (phone: string) => ipcRenderer.invoke('login-send', phone),
+  loginVerify: (phone: string, code: string) => ipcRenderer.invoke('login-verify', { phone, code }),
+  logout: () => ipcRenderer.invoke('logout'),
+  syncPull: () => ipcRenderer.invoke('sync-pull'),
+  reportDuration: (start?: number, end?: number) =>
+    ipcRenderer.invoke('report-duration', { start, end }),
+  resize: (size: { w: number; h: number }) => ipcRenderer.invoke('bounds-resize', size),
+  resetPosition: () => ipcRenderer.invoke('reset-position'),
+  toggleBoss: () => ipcRenderer.invoke('toggle-boss'),
+  openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
+  settingsOpen: (v: boolean) => ipcRenderer.send('settings-open', v),
+  walkmanState: (active: boolean, playing: boolean) =>
+    ipcRenderer.send('walkman-state', { active, playing }),
+  setDragging: (v: boolean) => ipcRenderer.send('set-dragging', v),
+  fitCapsuleWidth: (width: number) => ipcRenderer.send('fit-capsule-width', width),
+  getBounds: () => ipcRenderer.invoke('get-bounds'),
+  moveWindow: (pos: { x: number; y: number }) => ipcRenderer.send('move-window', pos),
+  // Extended v3 endpoints
+  getDashboard: () => ipcRenderer.invoke('get-dashboard'),
+  getOverview: (opts?: { force?: boolean }) => ipcRenderer.invoke('get-overview', opts),
+  exportOverview: () => ipcRenderer.invoke('export-overview'),
+  signIn: () => ipcRenderer.invoke('sign-in'),
+  updateDailyLearn: (dailyLearn: number) => ipcRenderer.invoke('update-daily-learn', dailyLearn),
+  finishDailyPlan: (learnedToday: number) => ipcRenderer.invoke('finish-daily-plan', learnedToday),
+  savePreferences: (prefs: Partial<StudyPreferences>) =>
+    ipcRenderer.invoke('save-preferences', prefs),
+  getWordbooks: () => ipcRenderer.invoke('get-wordbooks'),
+  switchWordbook: (book: { id: number; code: string; name: string; version?: number }) =>
+    ipcRenderer.invoke('switch-wordbook', book),
+  prefetchWords: (ids: number[]) => ipcRenderer.send('prefetch-words', ids),
+  // Events
+  onInit: (fn: (state: AppState) => void) => subscribe<AppState>('init', fn),
+  onWordsUpdated: (fn: (patches: WordMetaPatch[]) => void) =>
+    subscribe<WordMetaPatch[]>('words-updated', fn),
+  onCollapsed: (fn: (collapsed: boolean) => void) => subscribe<boolean>('collapsed', fn),
+  onPause: (fn: (paused: boolean) => void) => subscribe<boolean>('pause', fn),
+  onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) =>
+    subscribe<'toggle' | 'next'>('walkman-cmd', fn)
+}
+
+contextBridge.exposeInMainWorld('api', api)

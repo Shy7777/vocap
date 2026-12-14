@@ -1,0 +1,1587 @@
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  powerMonitor,
+  screen,
+  session,
+  shell,
+  Tray
+} from 'electron'
+import type { SaveDialogOptions } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import type {
+  AccentType,
+  AppState,
+  CalendarDay,
+  DashboardData,
+  OverviewData,
+  RemoteWordBook,
+  Settings,
+  SignInResult,
+  StudyPreferences,
+  WordMark
+} from '@shared/types'
+import { VocapAssets } from './assets'
+import { DEFAULT_SETTINGS, VocapStore } from './store'
+import { buildOverviewExport } from './overview-export'
+import { LexisClient } from './sync'
+
+// Keep userData path consistent across OS platforms
+app.setName('vocap')
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-transparent-visuals')
+}
+
+const CAPSULE_MIN_W = 210
+const CAPSULE_MAX_W = 640
+const CAPSULE_H = 46
+const EXPANDED = { w: 420, h: 640 }
+const MARGIN = 18
+
+let capsuleWidth = 360
+const collapsedSize = (): { w: number; h: number } => ({ w: capsuleWidth, h: CAPSULE_H })
+
+const MARK_SCHEDULE: Record<WordMark, number> = {
+  known: 7,
+  familiar: 1,
+  fuzzy: 1,
+  unknown: 0
+}
+
+let win: BrowserWindow | null = null
+let tray: Tray | null = null
+let isQuitting = false
+
+const store = new VocapStore()
+let assets: VocapAssets
+let cachedCatalog: RemoteWordBook[] = []
+let bootstrapPromise: Promise<void> | null = null
+
+let collapsed = true
+let hideByBoss = false
+let overlayOpen = false
+let walkmanActive = false
+let walkmanPlaying = false
+let isDragging = false
+let registeredBossKey: string | null = null
+let animTimer: NodeJS.Timeout | null = null
+let customAnchor: { left: number; right: number; bottom: number; align: 'left' | 'right' } | null =
+  null
+
+// Active studying duration tracking (only when expanded & visible)
+let activeMs = 0
+let activeSince = 0
+let lastTick = Date.now()
+
+const OVERVIEW_CACHE_TTL_MS = 60_000
+let overviewCache: { uid: string; data: OverviewData; at: number } | null = null
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+function fmtDateTime(d: Date, compact = false): string {
+  const date = `${d.getFullYear()}${compact ? '' : '-'}${pad2(d.getMonth() + 1)}${compact ? '' : '-'}${pad2(d.getDate())}`
+  const time = `${pad2(d.getHours())}${compact ? '' : ':'}${pad2(d.getMinutes())}${compact ? '' : ':'}${pad2(d.getSeconds())}`
+  return compact ? date + time : `${date} ${time}`
+}
+
+function ymdPlus(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`
+}
+
+function createClient(): LexisClient {
+  const onOverwrite = (sec: { token: string; secret: string }): void => {
+    if (store.session) {
+      store.session.token = sec.token
+      store.session.secret = sec.secret
+      store.saveSession()
+    }
+  }
+  if (!store.session) {
+    return new LexisClient({
+      uid: '0',
+      udid: store.deviceIdentity.udid,
+      device: store.deviceIdentity.device
+    })
+  }
+  return new LexisClient({
+    token: store.session.token,
+    secret: store.session.secret,
+    uid: store.session.uid,
+    umid: '',
+    udid: store.session.udid || store.deviceIdentity.udid,
+    device: store.session.device || store.deviceIdentity.device,
+    onSecurityOverwrite: onOverwrite
+  })
+}
+
+function defaultAnchorBounds(size: { w: number; h: number }): Electron.Rectangle {
+  const wa = screen.getPrimaryDisplay().workArea
+  return {
+    x: Math.round(wa.x + wa.width - size.w - MARGIN),
+    y: Math.round(wa.y + wa.height - size.h - MARGIN),
+    width: size.w,
+    height: size.h
+  }
+}
+
+function targetBounds(size: { w: number; h: number }): Electron.Rectangle {
+  if (!customAnchor) {
+    return defaultAnchorBounds(size)
+  }
+  const refX = customAnchor.align === 'left' ? customAnchor.left : customAnchor.right
+  const display = screen.getDisplayNearestPoint({
+    x: refX,
+    y: customAnchor.bottom
+  })
+  const wa = display.workArea
+  let x =
+    customAnchor.align === 'left'
+      ? Math.round(customAnchor.left)
+      : Math.round(customAnchor.right - size.w)
+  let y = Math.round(customAnchor.bottom - size.h)
+  x = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - size.w - 8))
+  y = Math.max(wa.y + 8, Math.min(y, wa.y + wa.height - size.h - 8))
+  return { x, y, width: size.w, height: size.h }
+}
+
+function send(channel: string, data: unknown): void {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send(channel, data)
+  }
+}
+
+function buildState(): AppState {
+  return {
+    settings: store.settings,
+    progress: store.progress,
+    session: store.getPublicSession(),
+    plan: store.plan,
+    preferences: store.preferences,
+    dashboard: store.dashboard,
+    book: assets.getBookMeta(),
+    words: assets.getWords(),
+    chapters: assets.getChapters(),
+    cache: assets.getCacheStats(),
+    collapsed
+  }
+}
+
+function setIgnoreMouse(ignore: boolean): void {
+  if (win && !win.isDestroyed()) {
+    win.setIgnoreMouseEvents(ignore, { forward: true })
+  }
+}
+
+function applyCapsuleWidthBounds(): void {
+  if (!win || win.isDestroyed() || !collapsed || isDragging) return
+  const nextW = capsuleWidth
+  const cur = win.getBounds()
+  const display = screen.getDisplayNearestPoint({
+    x: cur.x + Math.round(cur.width / 2),
+    y: cur.y + Math.round(cur.height / 2)
+  })
+  const wa = display.workArea
+  let nextX: number
+  if (!customAnchor) {
+    nextX = Math.round(wa.x + wa.width - nextW - MARGIN)
+  } else if (customAnchor.align === 'left') {
+    nextX = Math.round(customAnchor.left)
+  } else {
+    nextX = Math.round(customAnchor.right - nextW)
+  }
+  nextX = Math.max(wa.x + 8, Math.min(nextX, wa.x + wa.width - nextW - 8))
+  win.setBounds({ x: nextX, y: cur.y, width: nextW, height: CAPSULE_H })
+  if (customAnchor) {
+    customAnchor = {
+      ...customAnchor,
+      left: nextX,
+      right: nextX + nextW
+    }
+  }
+}
+
+function animateTo(expandedTarget: boolean): void {
+  if (!win || win.isDestroyed()) return
+  if (animTimer) {
+    clearTimeout(animTimer)
+    animTimer = null
+  }
+  const from = win.getBounds()
+  const to = targetBounds(expandedTarget ? EXPANDED : collapsedSize())
+  const steps = 10
+  let i = 0
+  const tick = (): void => {
+    if (!win || win.isDestroyed()) return
+    i++
+    const t = i / steps
+    const ease = 1 - Math.pow(1 - t, 3)
+    win.setBounds({
+      x: Math.round(from.x + (to.x - from.x) * ease),
+      y: Math.round(from.y + (to.y - from.y) * ease),
+      width: Math.round(from.width + (to.width - from.width) * ease),
+      height: Math.round(from.height + (to.height - from.height) * ease)
+    })
+    if (i < steps) {
+      animTimer = setTimeout(tick, 12)
+    } else {
+      animTimer = null
+      // Snap to the latest measured capsuleWidth reported during the collapse animation
+      if (!expandedTarget && collapsed) {
+        applyCapsuleWidthBounds()
+      }
+    }
+  }
+  tick()
+}
+
+function setCollapsed(nextCollapsed: boolean): void {
+  if (collapsed === nextCollapsed) return
+  collapsed = nextCollapsed
+  animateTo(!nextCollapsed)
+  if (!nextCollapsed && win && !win.isDestroyed()) {
+    win.focus()
+  }
+  send('collapsed', nextCollapsed)
+  updateTrayMenu()
+}
+
+function toggleVisible(force?: boolean): void {
+  if (!win || win.isDestroyed()) return
+  const show = typeof force === 'boolean' ? force : !win.isVisible()
+  hideByBoss = !show
+  if (show) {
+    win.showInactive()
+    keepTopmost()
+  } else {
+    win.hide()
+  }
+  updateTrayMenu()
+}
+
+function displayLooksFullscreen(): boolean {
+  try {
+    const d = screen.getPrimaryDisplay()
+    return d.workArea.y <= d.bounds.y + 1 && d.workArea.height >= d.bounds.height - 1
+  } catch {
+    return false
+  }
+}
+
+function registerBossShortcut(): void {
+  if (registeredBossKey) {
+    try {
+      globalShortcut.unregister(registeredBossKey)
+    } catch {
+      // ignore
+    }
+    registeredBossKey = null
+  }
+  const key = store.settings.bossKey || DEFAULT_SETTINGS.bossKey
+  try {
+    if (globalShortcut.register(key, () => toggleVisible())) {
+      registeredBossKey = key
+    }
+  } catch (err) {
+    console.warn('[shortcut] failed registering bossKey:', key, err)
+  }
+}
+
+function applySideEffects(syncLoginItem = false): void {
+  if (!win || win.isDestroyed()) return
+  win.setContentProtection(!!store.settings.contentProtection)
+  if (
+    (syncLoginItem || store.settings.autoStart) &&
+    (process.platform === 'darwin' || process.platform === 'win32')
+  ) {
+    try {
+      if (store.settings.autoStart) {
+        app.setLoginItemSettings({ openAtLogin: true })
+      } else {
+        app.setLoginItemSettings({ openAtLogin: false })
+      }
+    } catch {
+      // sandboxed or restricted environments may reject login item settings
+    }
+  }
+  registerBossShortcut()
+  if (collapsed) {
+    setIgnoreMouse(!!store.settings.passThrough)
+  }
+  updateTrayMenu()
+}
+
+function parseServerTime(ut?: unknown, lt?: unknown): number {
+  if (typeof ut === 'string') {
+    const m = ut.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/)
+    if (m) {
+      return new Date(
+        Number(m[1]),
+        Number(m[2]) - 1,
+        Number(m[3]),
+        Number(m[4]),
+        Number(m[5]),
+        Number(m[6])
+      ).getTime()
+    }
+  }
+  if (typeof lt === 'string' && /^\d{14}$/.test(lt)) {
+    return new Date(
+      Number(lt.slice(0, 4)),
+      Number(lt.slice(4, 6)) - 1,
+      Number(lt.slice(6, 8)),
+      Number(lt.slice(8, 10)),
+      Number(lt.slice(10, 12)),
+      Number(lt.slice(12, 14))
+    ).getTime()
+  }
+  return Date.now()
+}
+
+function prefetchActiveQueue(limit = 16): void {
+  const words = assets.getWords()
+  if (!words.length) return
+  const learned = store.progress.learned || {}
+  const unlearned = words.filter((w) => !learned[String(w.id)]).slice(0, limit)
+  const targets = unlearned.length ? unlearned : words.slice(0, limit)
+  assets.enqueuePrefetch(targets.map((w) => w.id))
+}
+
+function isDownloadableBook(b: RemoteWordBook): boolean {
+  return !!b.code && b.code !== 'V3_NEW_WORD' && b.url !== '*'
+}
+
+async function fetchCatalog(): Promise<RemoteWordBook[]> {
+  try {
+    const c = createClient()
+    const r = await c.wordbooks(!!store.session)
+    if (r.rc === 200 && r.books.length) {
+      cachedCatalog = r.books
+    }
+  } catch {
+    // ignore transient catalog fetch errors
+  }
+  return cachedCatalog
+}
+
+async function switchToWordbook(
+  meta: { id: number; code: string; name: string; version?: number },
+  syncCloud = true
+): Promise<{ ok: boolean; error?: string; state?: AppState }> {
+  if (!meta.code || meta.code === 'V3_NEW_WORD') {
+    return { ok: false, error: '生词本不支持按词书包切换' }
+  }
+  const r = await assets.ensureBook({
+    bookId: meta.id,
+    code: meta.code,
+    name: meta.name,
+    version: meta.version
+  })
+  if (!r.ok) {
+    return { ok: false, error: r.error || '加载词书失败' }
+  }
+  store.progress.bookId = meta.id
+  store.progress.bookCode = meta.code
+  store.progress.bookName = meta.name
+  store.progress.bookVersion = meta.version || 1
+  store.saveProgress()
+
+  if (syncCloud && store.session) {
+    if (store.settings.cloudWriteSync) {
+      try {
+        const c = createClient()
+        await c.addUserWordbook(meta.code, meta.version || 1)
+      } catch {
+        // non-fatal
+      }
+    }
+    await pullPlan()
+  }
+
+  prefetchActiveQueue(16)
+  const st = buildState()
+  send('init', st)
+  return { ok: true, state: st }
+}
+
+async function bootstrapInitialBook(preferCloudPlan = false): Promise<void> {
+  if (bootstrapPromise) return bootstrapPromise
+  bootstrapPromise = (async () => {
+    try {
+      const books = await fetchCatalog()
+      const downloadable = books.filter(isDownloadableBook)
+      if (!downloadable.length) return
+
+      const desiredId =
+        (preferCloudPlan ? store.plan?.mainbook_id : 0) ||
+        store.progress.bookId ||
+        store.plan?.mainbook_id ||
+        0
+      const desiredCode = store.progress.bookCode || ''
+
+      const picked =
+        (desiredId ? downloadable.find((b) => b.id === desiredId) : undefined) ||
+        (desiredCode ? downloadable.find((b) => b.code === desiredCode) : undefined) ||
+        downloadable.find((b) => b.myTags?.includes('学过')) ||
+        downloadable.find((b) => b.code === 'XGNYY1') ||
+        downloadable.find((b) => b.count > 0 && b.count <= 1500) ||
+        downloadable[0]
+
+      if (!picked) return
+      const alreadySame =
+        assets.hasLoadedBook() &&
+        assets.getBookMeta().book === picked.code &&
+        (!picked.id || assets.getBookMeta().bookId === picked.id)
+      if (alreadySame) {
+        prefetchActiveQueue(16)
+        return
+      }
+      await switchToWordbook(
+        {
+          id: picked.id,
+          code: picked.code,
+          name: picked.name,
+          version: picked.version || 1
+        },
+        false
+      )
+    } finally {
+      bootstrapPromise = null
+    }
+  })()
+  return bootstrapPromise
+}
+
+// ---------------- Sync operations ----------------
+async function pullLearned(): Promise<{ ok: boolean; count?: number }> {
+  if (!store.session || !store.progress.bookCode) return { ok: false }
+  try {
+    const c = createClient()
+    const r = await c.pullProcess(store.progress.bookCode)
+    if (r.rc !== 200 || !r.body || !Array.isArray(r.body.diff)) {
+      return { ok: false }
+    }
+    const bookId = String(store.progress.bookId || '')
+    for (const d of r.body.diff) {
+      const st = Number(d.st)
+      const wi = d.wi
+      const bi = d.bi
+      if (st >= 3 && wi && (!bi || !bookId || String(bi) === bookId)) {
+        const key = String(wi)
+        const serverAt = parseServerTime(d.ut, d.lt)
+        const rd = typeof d.rd === 'string' ? d.rd : undefined
+        const prev = store.progress.learned[key]
+        if (!prev || prev.mark === 'server') {
+          store.progress.learned[key] = { at: serverAt, mark: 'server', rd, st }
+        } else {
+          store.progress.learned[key] = {
+            ...prev,
+            at: Math.max(prev.at, serverAt),
+            rd: rd ?? prev.rd,
+            st
+          }
+        }
+      }
+    }
+    if (r.body.sync_time) {
+      store.progress.lastSync = r.body.sync_time
+    }
+    store.saveProgress()
+    return { ok: true, count: r.body.diff.length }
+  } catch {
+    return { ok: false }
+  }
+}
+
+async function pullDashboard(): Promise<{
+  ok: boolean
+  data?: DashboardData | null
+  error?: string
+}> {
+  if (!store.session) return { ok: false, data: store.dashboard, error: '未登录' }
+  try {
+    const c = createClient()
+    const r = await c.dashboard()
+    if (r.rc !== 200 || !r.data) {
+      return {
+        ok: false,
+        data: store.dashboard,
+        error: r.err?.user_msg || `rc ${r.rc}`
+      }
+    }
+    store.dashboard = r.data
+    store.saveDashboard()
+    return { ok: true, data: r.data }
+  } catch (err) {
+    return { ok: false, data: store.dashboard, error: String(err) }
+  }
+}
+
+async function pullOverview(force = false): Promise<{
+  ok: boolean
+  data?: OverviewData | null
+  error?: string
+}> {
+  const uid = store.session?.uid
+  if (!uid) {
+    return { ok: false, data: null, error: '未登录' }
+  }
+  if (
+    !force &&
+    overviewCache &&
+    overviewCache.uid === uid &&
+    Date.now() - overviewCache.at < OVERVIEW_CACHE_TTL_MS
+  ) {
+    return { ok: true, data: overviewCache.data }
+  }
+  try {
+    const c = createClient()
+    const r = await c.overview()
+    if (!r.ok || !r.data) {
+      return {
+        ok: false,
+        data: overviewCache?.uid === uid ? overviewCache.data : null,
+        error: r.error || '获取概览失败'
+      }
+    }
+    overviewCache = { uid, data: r.data, at: Date.now() }
+    return { ok: true, data: r.data }
+  } catch (err) {
+    return {
+      ok: false,
+      data: overviewCache?.uid === uid ? overviewCache.data : null,
+      error: err instanceof Error ? err.message : String(err)
+    }
+  }
+}
+
+interface OverviewExportResult {
+  ok: boolean
+  canceled?: boolean
+  path?: string
+  error?: string
+}
+
+async function pullPlan(): Promise<{ ok: boolean; plan?: AppState['plan']; error?: string }> {
+  if (!store.session) return { ok: false, error: '未登录' }
+  try {
+    const c = createClient()
+    const targetBookId = store.progress.bookId || store.plan?.mainbook_id || 528
+    const r = await c.studyPlan(targetBookId)
+    if (r.rc !== 200 || !r.plan) {
+      return { ok: false, error: r.err?.user_msg || `rc ${r.rc}` }
+    }
+    store.plan = r.plan
+    store.savePlan()
+    await pullLearned()
+    return { ok: true, plan: r.plan }
+  } catch (err) {
+    return { ok: false, error: String(err) }
+  }
+}
+
+async function pushWord(wordId: number, word: string): Promise<void> {
+  if (!store.session || !store.settings.cloudWriteSync || !store.progress.bookCode) return
+  try {
+    const c = createClient()
+    const ut = fmtDateTime(new Date(), false)
+    const rec = [
+      {
+        wd: word,
+        wi: wordId,
+        zu: `0_${wordId}_139_${Math.floor(Date.now() / 1000)}`,
+        oc: '1',
+        ut
+      }
+    ]
+    const r = await c.uploadNewWords(rec, store.progress.bookCode, store.progress.lastSync)
+    if (r.rc === 200 && typeof r.body?.sync_time === 'string') {
+      store.progress.lastSync = r.body.sync_time
+      store.saveProgress()
+    }
+  } catch {
+    // non-fatal sync error
+  }
+}
+
+async function pushProcess(wordId: number, word: string, mark: WordMark): Promise<void> {
+  if (!store.session || !store.settings.cloudWriteSync || !store.progress.bookCode) return
+  try {
+    const c = createClient()
+    const days = MARK_SCHEDULE[mark] ?? 1
+    const now = new Date()
+    const ut = fmtDateTime(now, false)
+    const lt = fmtDateTime(now, true)
+    const rec = [
+      {
+        ut,
+        wd: word,
+        st: 3,
+        rd: ymdPlus(days),
+        pr: 0,
+        du: 20,
+        ef: '2.50',
+        cf: 0,
+        wi: wordId,
+        zu: `0_${wordId}_1_${Math.floor(Date.now() / 1000)}`,
+        lt,
+        tp: 10001,
+        dh: '0',
+        rh: '0',
+        ah: '0',
+        ft: 1,
+        bt: 0,
+        bi: store.progress.bookId || store.plan?.mainbook_id || 0
+      }
+    ]
+    const r = await c.uploadProcess(rec, store.progress.bookCode, store.progress.lastSync)
+    if (r.rc === 200 && typeof r.body?.sync_time === 'string') {
+      store.progress.lastSync = r.body.sync_time
+      store.saveProgress()
+    }
+  } catch {
+    // non-fatal sync error
+  }
+}
+
+async function pushDuration(
+  ms: number,
+  startedAt: number
+): Promise<{ rc?: number; ok: boolean; skipped?: boolean }> {
+  if (!store.session || !store.settings.cloudWriteSync) return { ok: true, skipped: true }
+  if (!ms || ms < 5000) return { ok: true, skipped: true }
+  const c = createClient()
+  const dur = Math.min(ms, 3 * 3600 * 1000)
+  const s = new Date(startedAt)
+  const e = new Date(startedAt + dur)
+  const bt = fmtDateTime(s, true)
+  const et = fmtDateTime(e, true)
+  const rec = {
+    ui: Number(store.session.uid),
+    bt,
+    et,
+    ld: et.slice(0, 8),
+    adu: dur,
+    ldu: dur,
+    rdu: 0,
+    idu: 0,
+    epdu: 0,
+    fcdu: 0,
+    spdu: 0,
+    ssndu: 0,
+    ssfdu: 0,
+    lsdu: 0,
+    rsdu: 0
+  }
+  const r = await c.uploadDuration(rec)
+  return { ok: r.rc === 200, rc: r.rc }
+}
+
+async function doSignIn(): Promise<SignInResult> {
+  if (!store.session) {
+    return { ok: false, message: '请先登录账号后再签到' }
+  }
+  try {
+    const c = createClient()
+    const r = await c.signIn()
+    if (r.rc !== 200) {
+      return {
+        ok: false,
+        rc: r.rc,
+        message: r.err?.user_msg || `签到失败 (rc ${r.rc})`
+      }
+    }
+    const body = r.body as {
+      reward?: {
+        available?: number
+        reward_data?: {
+          coin?: number
+          total?: number
+          continuous_days?: number
+          user_message?: string
+        }
+      }
+      dashboard_calendar?: CalendarDay[]
+      dashboard_sign_in?: {
+        total_days?: number
+        continuous_days?: number
+      }
+    }
+    const rd = body.reward?.reward_data
+    const signInSummary = body.dashboard_sign_in
+    const calendar = body.dashboard_calendar
+    if (store.dashboard && signInSummary) {
+      store.dashboard.sign_in = {
+        total_days: signInSummary.total_days ?? store.dashboard.sign_in.total_days,
+        continuous_days: signInSummary.continuous_days ?? store.dashboard.sign_in.continuous_days
+      }
+      if (Array.isArray(calendar)) {
+        store.dashboard.calendar = calendar
+      }
+      store.dashboard.fetchedAt = Date.now()
+      store.saveDashboard()
+    }
+    const msg = rd?.user_message || (body.reward?.available === 0 ? '今日已签到' : '签到成功')
+    return {
+      ok: true,
+      rc: 200,
+      alreadySigned: body.reward?.available === 0 || msg.includes('已签到'),
+      coin: rd?.coin ?? 0,
+      totalCoins: rd?.total ?? 0,
+      continuousDays: signInSummary?.continuous_days ?? rd?.continuous_days ?? 0,
+      totalDays: signInSummary?.total_days ?? 0,
+      message: msg,
+      calendar
+    }
+  } catch (err) {
+    return { ok: false, message: String(err) }
+  }
+}
+
+// ---------------- Window & Tray ----------------
+function keepTopmost(): void {
+  if (!win || win.isDestroyed()) return
+  if (process.platform === 'darwin') {
+    win.setAlwaysOnTop(true, 'screen-saver', 1)
+    if (win.setVisibleOnAllWorkspaces) {
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    }
+  } else if (process.platform === 'win32') {
+    win.setAlwaysOnTop(true, 'pop-up-menu')
+  } else {
+    win.setAlwaysOnTop(true, 'floating')
+  }
+}
+
+function createWindow(): void {
+  const bounds = targetBounds(collapsed ? collapsedSize() : EXPANDED)
+  win = new BrowserWindow({
+    ...bounds,
+    show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    roundedCorners: false,
+    resizable: true,
+    movable: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    fullscreenable: false,
+    maximizable: false,
+    minimizable: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false
+    }
+  })
+
+  win.setHasShadow(false)
+  keepTopmost()
+  win.showInactive()
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    win.loadFile(path.join(__dirname, '../renderer/index.html'))
+  }
+
+  win.on('closed', () => {
+    win = null
+  })
+
+  win.on('blur', () => {
+    if (
+      !collapsed &&
+      !overlayOpen &&
+      !isDragging &&
+      !process.env.SNAP &&
+      !store.settings.hoverExpand &&
+      !store.settings.passThrough
+    ) {
+      setCollapsed(true)
+    }
+  })
+
+  win.webContents.on('did-finish-load', () => {
+    send('init', buildState())
+    send('collapsed', collapsed)
+    if (store.session) {
+      Promise.allSettled([pullPlan(), pullDashboard()]).then(async () => {
+        if (!assets.hasLoadedBook()) {
+          await bootstrapInitialBook(true)
+        } else {
+          prefetchActiveQueue(16)
+        }
+        send('init', buildState())
+      })
+    } else if (!assets.hasLoadedBook()) {
+      void bootstrapInitialBook(false)
+    } else {
+      prefetchActiveQueue(16)
+    }
+    if (store.settings.passThrough) {
+      setIgnoreMouse(true)
+    }
+
+    // Headless verification hooks (see docs/ARCHITECTURE.md)
+    if (process.env.EXPAND === '1') {
+      setTimeout(() => {
+        if (!win || win.isDestroyed()) return
+        setIgnoreMouse(false)
+        setCollapsed(false)
+        console.log('[dbg] expanded bounds', JSON.stringify(win.getBounds()))
+      }, 700)
+    }
+
+    if (process.env.SNAP) {
+      setTimeout(
+        async () => {
+          try {
+            if (!win || win.isDestroyed()) return
+            if (process.env.SNAP_JS) {
+              const out = await win.webContents.executeJavaScript(process.env.SNAP_JS)
+              console.log('[snapjs]', JSON.stringify(out))
+              const waitMs = Number(process.env.SNAP_WAIT || 0)
+              if (waitMs > 0) {
+                await new Promise((resolve) => setTimeout(resolve, waitMs))
+              }
+            }
+            const img = await win.webContents.capturePage()
+            fs.writeFileSync(process.env.SNAP as string, img.toPNG())
+            console.log('[snap] saved', process.env.SNAP)
+          } catch (err) {
+            console.error('[snap err]', String(err).slice(0, 200))
+          }
+          if (process.env.SNAP_EXIT === '1') {
+            app.exit(0)
+          }
+        },
+        Number(process.env.SNAP_DELAY || 2500)
+      )
+    }
+  })
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url)
+    return { action: 'deny' }
+  })
+}
+
+function createTrayIcon(): Electron.NativeImage {
+  const isMac = process.platform === 'darwin'
+  const fileName = isMac ? 'trayTemplate.png' : 'icon.png'
+  const candidates = [
+    app.isPackaged
+      ? path.join(process.resourcesPath, 'app.asar.unpacked', 'resources', fileName)
+      : path.join(app.getAppPath(), 'resources', fileName),
+    path.join(app.getAppPath(), 'resources', fileName)
+  ]
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      let img = nativeImage.createFromPath(p)
+      if (isMac) {
+        img.setTemplateImage(true)
+      } else {
+        img = img.resize({ width: 20, height: 20 })
+      }
+      return img
+    }
+  }
+  return nativeImage.createEmpty()
+}
+
+function updateTrayMenu(): void {
+  if (!tray) return
+  const items: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: win && win.isVisible() ? '隐藏浮窗' : '显示浮窗',
+      click: () => toggleVisible()
+    },
+    {
+      label: collapsed ? (walkmanActive ? '展开随身听' : '展开学习卡') : '收起为胶囊',
+      click: () => {
+        if (collapsed) setIgnoreMouse(false)
+        setCollapsed(!collapsed)
+      }
+    },
+    ...(walkmanActive
+      ? [
+          {
+            label: walkmanPlaying ? '随身听：暂停' : '随身听：继续播放',
+            click: () => send('walkman-cmd', 'toggle')
+          },
+          {
+            label: '随身听：下一词',
+            click: () => send('walkman-cmd', 'next')
+          }
+        ]
+      : []),
+    {
+      label: '重置到右下角',
+      click: () => {
+        customAnchor = null
+        if (win && !win.isDestroyed()) {
+          win.setBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
+        }
+      }
+    },
+    { type: 'separator' },
+    {
+      label: `悬停自动展开：${store.settings.hoverExpand ? '开' : '关'}`,
+      click: () => {
+        store.settings.hoverExpand = !store.settings.hoverExpand
+        store.saveSettings()
+        updateTrayMenu()
+        send('init', buildState())
+      }
+    },
+    {
+      label: `鼠标穿透：${store.settings.passThrough ? '开' : '关'}`,
+      click: () => {
+        store.settings.passThrough = !store.settings.passThrough
+        if (store.settings.passThrough) store.settings.hoverExpand = true
+        store.saveSettings()
+        applySideEffects()
+        send('init', buildState())
+      }
+    },
+    {
+      label: `防截屏：${store.settings.contentProtection ? '开' : '关'}`,
+      click: () => {
+        store.settings.contentProtection = !store.settings.contentProtection
+        store.saveSettings()
+        applySideEffects()
+        send('init', buildState())
+      }
+    },
+    { type: 'separator' },
+    {
+      label: '立即同步',
+      click: () => {
+        Promise.allSettled([pullPlan(), pullDashboard()]).then(() => send('init', buildState()))
+      }
+    },
+    {
+      label: '退出 Vocap',
+      click: () => {
+        isQuitting = true
+        app.quit()
+      }
+    }
+  ]
+  tray.setContextMenu(Menu.buildFromTemplate(items))
+}
+
+function createTray(): void {
+  tray = new Tray(createTrayIcon())
+  tray.setToolTip('Vocap · 桌面悬浮背词胶囊')
+  updateTrayMenu()
+}
+
+const remoteAudioCache = new Map<string, string>()
+const ttsAudioCache = new Map<string, string>()
+
+function cachePut(map: Map<string, string>, key: string, val: string, max = 120): void {
+  if (map.size >= max) {
+    const firstKey = map.keys().next().value
+    if (firstKey) map.delete(firstKey)
+  }
+  map.set(key, val)
+}
+
+function registerCdnHeaderStrip(): void {
+  // Deny all browser hardware/notification permission requests for privacy
+  session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => {
+    callback(false)
+  })
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ['https://hwstatic.beingfine.cn/*'] },
+    (details, callback) => {
+      const headers = { ...details.requestHeaders }
+      for (const k of Object.keys(headers)) {
+        const lower = k.toLowerCase()
+        if (lower === 'referer' || lower === 'origin') {
+          delete headers[k]
+        }
+      }
+      callback({ requestHeaders: headers })
+    }
+  )
+}
+
+// ---------------- IPC Handlers ----------------
+function registerIpc(): void {
+  ipcMain.handle('get-state', () => buildState())
+  ipcMain.handle('get-detail', (_e, id: number) => assets.getDetail(id))
+  ipcMain.handle('lookup-word', (_e, word: string) => assets.lookupWord(word))
+  ipcMain.handle('get-audio', (_e, { id, kind }: { id: number; kind: AccentType }) =>
+    assets.getAudioBase64(id, kind)
+  )
+  ipcMain.handle('get-alphabet', () => assets.getAlphabetBase64())
+  ipcMain.on('prefetch-words', (_e, ids: number[]) => {
+    if (Array.isArray(ids) && ids.length) {
+      assets.enqueuePrefetch(ids.slice(0, 40))
+    }
+  })
+  ipcMain.handle('fetch-remote-audio', async (_e, url: string) => {
+    if (typeof url !== 'string' || !url.startsWith('https://hwstatic.beingfine.cn/')) {
+      return null
+    }
+    const cached = remoteAudioCache.get(url)
+    if (cached) return cached
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'okhttp/4.12.0 bbdc/5.11.10' }
+      })
+      if (!res.ok) return null
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length < 128) return null
+      const b64 = buf.toString('base64')
+      cachePut(remoteAudioCache, url, b64, 120)
+      return b64
+    } catch {
+      return null
+    }
+  })
+  ipcMain.handle(
+    'synthesize-tts',
+    async (_e, { type, content, word }: { type: 1 | 2; content: string; word: string }) => {
+      const clean = String(content || '').trim()
+      if (!clean) return null
+      const cacheKey = `${type}:${clean}`
+      const cached = ttsAudioCache.get(cacheKey)
+      if (cached) return cached
+      try {
+        const c = createClient()
+        const r = await c.synthesizeTts(type, clean, word || '')
+        if (r.rc !== 200 || !r.path) return null
+        const audioUrl = `https://hwaudio.beingfine.cn/${r.path.replace(/^\/+/, '')}`
+        const res = await fetch(audioUrl, {
+          headers: {
+            Referer: 'https://app.bbdc.cn',
+            'User-Agent': 'okhttp/4.12.0 bbdc/5.11.10'
+          }
+        })
+        if (!res.ok) return null
+        const buf = Buffer.from(await res.arrayBuffer())
+        if (buf.length < 128) return null
+        const b64 = buf.toString('base64')
+        cachePut(ttsAudioCache, cacheKey, b64, 160)
+        return b64
+      } catch {
+        return null
+      }
+    }
+  )
+  ipcMain.handle('set-collapsed', (_e, v: boolean) => {
+    setCollapsed(!!v)
+  })
+  ipcMain.handle('want-mouse', (_e, v: boolean) => {
+    setIgnoreMouse(!v)
+  })
+  ipcMain.on('settings-open', (_e, v: boolean) => {
+    overlayOpen = !!v
+  })
+  ipcMain.on('walkman-state', (_e, st: { active: boolean; playing: boolean }) => {
+    walkmanActive = !!st?.active
+    walkmanPlaying = !!st?.playing
+    updateTrayMenu()
+  })
+  ipcMain.on('set-dragging', (_e, v: boolean) => {
+    isDragging = !!v
+  })
+  ipcMain.on('fit-capsule-width', (_e, rawWidth: number) => {
+    const nextW = Math.max(
+      CAPSULE_MIN_W,
+      Math.min(CAPSULE_MAX_W, Math.round(Number(rawWidth) || 0))
+    )
+    const widthChanged = Math.abs(nextW - capsuleWidth) >= 2
+    capsuleWidth = nextW
+    if (!win || win.isDestroyed() || !collapsed || isDragging || animTimer) return
+    const curW = win.getBounds().width
+    if (!widthChanged && Math.abs(curW - nextW) < 2) return
+    applyCapsuleWidthBounds()
+  })
+  ipcMain.handle('get-bounds', () => (win && !win.isDestroyed() ? win.getBounds() : null))
+  ipcMain.on('move-window', (_e, pos: { x: number; y: number }) => {
+    if (!win || win.isDestroyed() || !pos) return
+    const cur = win.getBounds()
+    const nextX = Math.round(pos.x)
+    const nextY = Math.round(pos.y)
+    win.setBounds({ x: nextX, y: nextY, width: cur.width, height: cur.height })
+    const display = screen.getDisplayNearestPoint({
+      x: nextX + Math.round(cur.width / 2),
+      y: nextY + Math.round(cur.height / 2)
+    })
+    const wa = display.workArea
+    const centerX = nextX + cur.width / 2
+    customAnchor = {
+      left: nextX,
+      right: nextX + cur.width,
+      bottom: nextY + cur.height,
+      align: centerX < wa.x + wa.width / 2 ? 'left' : 'right'
+    }
+  })
+
+  ipcMain.handle('mark', (_e, { id, word, mark }: { id: number; word: string; mark: WordMark }) => {
+    const key = String(id)
+    store.progress.marks[key] = mark
+    if (mark === 'known' || mark === 'familiar') {
+      store.progress.learned[key] = {
+        at: Date.now(),
+        mark,
+        rd: ymdPlus(MARK_SCHEDULE[mark] ?? 1),
+        st: 3
+      }
+      void pushWord(id, word)
+      void pushProcess(id, word, mark)
+    }
+    store.saveProgress()
+    return { mark, progress: store.progress }
+  })
+
+  ipcMain.handle('fav', (_e, { id, on }: { id: number; on: boolean }) => {
+    const key = String(id)
+    if (on) {
+      store.progress.favs[key] = true
+    } else {
+      delete store.progress.favs[key]
+    }
+    store.saveProgress()
+    return !!on
+  })
+
+  ipcMain.handle('save-settings', (_e, partial: Partial<Settings>) => {
+    const loginItemChanged =
+      typeof partial.autoStart === 'boolean' && partial.autoStart !== store.settings.autoStart
+    const merged: Partial<Settings> = { ...partial }
+    if (merged.passThrough === true) {
+      merged.hoverExpand = true
+    }
+    store.settings = { ...store.settings, ...merged }
+    store.saveSettings()
+    applySideEffects(loginItemChanged)
+    return store.settings
+  })
+
+  ipcMain.handle('login-send', async (_e, phone: string) => {
+    const c = new LexisClient({
+      udid: store.session?.udid || store.deviceIdentity.udid,
+      device: store.session?.device || store.deviceIdentity.device
+    })
+    const r = await c.sendLoginCode(phone)
+    return { rc: r.result_code, msg: r.error_body?.user_msg || '' }
+  })
+
+  ipcMain.handle('login-verify', async (_e, { phone, code }: { phone: string; code: string }) => {
+    const c = new LexisClient({
+      udid: store.session?.udid || store.deviceIdentity.udid,
+      device: store.session?.device || store.deviceIdentity.device
+    })
+    const r = await c.loginBySms(phone, code)
+    if (r.result_code !== 200) {
+      return { ok: false, msg: r.error_body?.user_msg || `rc ${r.result_code}` }
+    }
+    const sec = r.v3_security || {}
+    let body: {
+      user_id?: string | number
+      user_info?: { id?: string | number; nickname?: string; phone?: string }
+      userInfo?: { id?: string | number; nickname?: string; phone?: string }
+    } = {}
+    try {
+      body = c.decode(r)
+    } catch {
+      // ignore decode error
+    }
+    const ui = body.user_info || body.userInfo || {}
+    store.session = {
+      token: sec.token || '',
+      secret: sec.secret || '',
+      uid: String(ui.id || body.user_id || ''),
+      phone,
+      nick: ui.nickname || ui.phone || '',
+      udid: c.udid,
+      device: c.device,
+      at: new Date().toISOString()
+    }
+    store.saveSession()
+    overviewCache = null
+    await Promise.allSettled([pullPlan(), pullDashboard()])
+    await bootstrapInitialBook(true)
+    return { ok: true, session: store.getPublicSession() }
+  })
+
+  ipcMain.handle('logout', () => {
+    store.session = null
+    overviewCache = null
+    store.saveSession()
+    return true
+  })
+
+  ipcMain.handle('sync-pull', async () => {
+    const p = await pullPlan()
+    const dash = await pullDashboard()
+    let stats: Record<string, unknown> | null = null
+    if (store.session) {
+      try {
+        const c = createClient()
+        const today = fmtDateTime(new Date(), true).slice(0, 8)
+        const s = await c.studyDuration(today)
+        stats = s.body
+      } catch {
+        // ignore
+      }
+    }
+    return {
+      plan: p,
+      stats,
+      dashboard: dash.data ?? store.dashboard,
+      progress: store.progress
+    }
+  })
+
+  ipcMain.handle('report-duration', async () => {
+    try {
+      if (!store.session || activeMs < 60000) {
+        return { ok: true, skipped: true }
+      }
+      const ms = activeMs
+      const since = activeSince || Date.now() - ms
+      const r = await pushDuration(ms, since)
+      if (r.ok) {
+        activeMs = 0
+        activeSince = 0
+      }
+      return r
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
+
+  ipcMain.handle('bounds-resize', (_e, size: { w: number; h: number }) => {
+    if (!win || win.isDestroyed()) return
+    const wa = screen.getPrimaryDisplay().workArea
+    const w = Math.min(size.w, wa.width)
+    const h = Math.min(size.h, wa.height)
+    win.setBounds({
+      x: Math.round(wa.x + wa.width - w - MARGIN),
+      y: Math.round(wa.y + wa.height - h - MARGIN),
+      width: w,
+      height: h
+    })
+  })
+
+  ipcMain.handle('reset-position', () => {
+    customAnchor = null
+    if (win && !win.isDestroyed()) {
+      win.setBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
+    }
+  })
+
+  ipcMain.handle('toggle-boss', () => {
+    toggleVisible()
+  })
+
+  ipcMain.handle('open-external', (_e, url: string) => shell.openExternal(url))
+
+  // Extended v3 IPC channels
+  ipcMain.handle('get-dashboard', () => pullDashboard())
+  ipcMain.handle('get-overview', (_e, opts?: { force?: boolean }) => pullOverview(!!opts?.force))
+  ipcMain.handle('export-overview', async (): Promise<OverviewExportResult> => {
+    if (!store.session) return { ok: false, error: '未登录' }
+    try {
+      const r = await pullOverview(true)
+      if (!r.ok || !r.data) {
+        return { ok: false, error: r.error || '获取概览数据失败' }
+      }
+      const payload = buildOverviewExport(r.data, store.session.uid)
+      const now = new Date()
+      let filePath: string
+      if (process.env.OVERVIEW_EXPORT_PATH) {
+        // 无头验证用：不弹保存对话框，直接写到指定路径
+        filePath = path.resolve(process.env.OVERVIEW_EXPORT_PATH)
+      } else {
+        const defaultPath = path.join(
+          app.getPath('downloads'),
+          `vocap-overview-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.json`
+        )
+        const opts: SaveDialogOptions = {
+          title: '导出概览数据',
+          buttonLabel: '导出',
+          defaultPath,
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+          properties: ['createDirectory', 'showOverwriteConfirmation']
+        }
+        const res =
+          win && !win.isDestroyed()
+            ? await dialog.showSaveDialog(win, opts)
+            : await dialog.showSaveDialog(opts)
+        if (res.canceled || !res.filePath) return { ok: true, canceled: true }
+        filePath = res.filePath
+      }
+      await fs.promises.writeFile(filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf-8')
+      return { ok: true, path: filePath }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle('sign-in', () => doSignIn())
+
+  ipcMain.handle('update-daily-learn', async (_e, dailyLearn: number) => {
+    const val = Math.max(5, Math.min(200, Math.round(dailyLearn)))
+    const bookId = store.plan?.mainbook_id || store.progress.bookId || 528
+    if (!store.session || !store.settings.cloudWriteSync) {
+      store.plan = {
+        mainbook_type: 0,
+        mainbook_id: bookId,
+        mainbook_chapter_nos: null,
+        mainbook_daily_learn: val,
+        matebook_id: 0,
+        matebook_daily_learn: 0,
+        newword: 0,
+        studymode: 1
+      }
+      store.savePlan()
+      return { ok: true, plan: store.plan }
+    }
+    try {
+      const c = createClient()
+      const r = await c.updateStudyPlan({
+        mainbook_id: bookId,
+        mainbook_daily_learn: val,
+        mainbook_type: store.plan?.mainbook_type ?? 0,
+        studymode: store.plan?.studymode ?? 1,
+        newword: store.plan?.newword ?? 0,
+        matebook_id: store.plan?.matebook_id ?? 0,
+        matebook_daily_learn: store.plan?.matebook_daily_learn ?? 0
+      })
+      if (r.rc !== 200) {
+        return { ok: false, error: r.err?.user_msg || `rc ${r.rc}` }
+      }
+      store.plan = {
+        mainbook_type: store.plan?.mainbook_type ?? 0,
+        mainbook_id: bookId,
+        mainbook_chapter_nos: store.plan?.mainbook_chapter_nos ?? null,
+        mainbook_daily_learn: val,
+        matebook_id: store.plan?.matebook_id ?? 0,
+        matebook_daily_learn: store.plan?.matebook_daily_learn ?? 0,
+        newword: store.plan?.newword ?? 0,
+        studymode: store.plan?.studymode ?? 1
+      }
+      store.savePlan()
+      return { ok: true, plan: store.plan }
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
+
+  ipcMain.handle('finish-daily-plan', async (_e, learnedToday: number) => {
+    if (!store.session) return { ok: false, error: '未登录，仅保存在本地' }
+    if (!store.settings.cloudWriteSync) return { ok: false, error: '已关闭云端写回同步' }
+    try {
+      const c = createClient()
+      const now = new Date()
+      const date = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
+      const finishTime = fmtDateTime(now, false)
+      const daily = store.plan?.mainbook_daily_learn || 10
+      const bookId = store.plan?.mainbook_id || store.progress.bookId || 528
+      const r = await c.finishDailyPlan({
+        date,
+        finish_time: finishTime,
+        mainbook_daily_learn: daily,
+        mainbook_id: bookId,
+        mainbook_learned: Math.max(learnedToday, daily),
+        mainbook_type: store.plan?.mainbook_type ?? 0,
+        matebook_daily_learn: store.plan?.matebook_daily_learn ?? 0,
+        matebook_id: store.plan?.matebook_id ?? 0,
+        matebook_learned: 0,
+        newword: store.plan?.newword ?? 0
+      })
+      if (r.rc !== 200) {
+        return { ok: false, error: r.err?.user_msg || `rc ${r.rc}` }
+      }
+      await pullDashboard()
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
+
+  ipcMain.handle('save-preferences', async (_e, partial: Partial<StudyPreferences>) => {
+    store.preferences = { ...store.preferences, ...partial }
+    store.savePreferences()
+    if (!store.session || !store.settings.cloudWriteSync) {
+      return { ok: true, preferences: store.preferences, synced: false }
+    }
+    try {
+      const c = createClient()
+      const r = await c.reportPreference(store.preferences)
+      return {
+        ok: r.rc === 200,
+        preferences: store.preferences,
+        synced: r.rc === 200,
+        error: r.rc !== 200 ? r.err?.user_msg || `rc ${r.rc}` : undefined
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        preferences: store.preferences,
+        synced: false,
+        error: String(err)
+      }
+    }
+  })
+
+  ipcMain.handle('get-wordbooks', async () => {
+    try {
+      const c = createClient()
+      const r = await c.wordbooks(!!store.session)
+      if (r.rc !== 200) {
+        return { ok: false, books: [], error: r.err?.user_msg || `rc ${r.rc}` }
+      }
+      cachedCatalog = r.books
+      return { ok: true, books: r.books }
+    } catch (err) {
+      return { ok: false, books: [], error: String(err) }
+    }
+  })
+
+  ipcMain.handle(
+    'switch-wordbook',
+    async (_e, book: { id: number; code: string; name: string; version?: number }) => {
+      return switchToWordbook(book, true)
+    }
+  )
+}
+
+// ---------------- App Lifecycle ----------------
+app.whenReady().then(() => {
+  if (process.platform === 'darwin') {
+    app.dock?.hide()
+  }
+  store.load()
+  assets = new VocapAssets((patches) => {
+    send('words-updated', patches)
+  })
+  if (store.progress.bookCode) {
+    assets.loadCachedBook(store.progress.bookCode, store.progress.bookVersion)
+  }
+  registerCdnHeaderStrip()
+  registerIpc()
+  createWindow()
+  createTray()
+  applySideEffects()
+
+  globalShortcut.register('CommandOrControl+Shift+L', () => {
+    customAnchor = null
+    if (win && !win.isDestroyed()) {
+      win.setBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
+    }
+  })
+
+  // Active study timer: only counts while expanded and visible
+  setInterval(() => {
+    const now = Date.now()
+    const dt = Math.min(now - lastTick, 10000)
+    lastTick = now
+    const studying = !!(
+      win &&
+      !win.isDestroyed() &&
+      (!collapsed || walkmanPlaying) &&
+      !hideByBoss &&
+      win.isVisible()
+    )
+    if (studying) {
+      if (!activeSince) activeSince = now
+      activeMs += dt
+    }
+  }, 5000)
+
+  // Cursor proximity hover polling (active when hoverExpand or passThrough is enabled)
+  let enterAt = 0
+  let leaveAt = 0
+  setInterval(() => {
+    if (!win || win.isDestroyed() || hideByBoss || !win.isVisible() || isDragging) {
+      enterAt = 0
+      leaveAt = 0
+      return
+    }
+    const hoverMode = !!(store.settings.hoverExpand || store.settings.passThrough)
+    if (!hoverMode) {
+      enterAt = 0
+      leaveAt = 0
+      return
+    }
+    const p = screen.getCursorScreenPoint()
+    const b = win.getBounds()
+    const inside =
+      p.x >= b.x - 6 && p.x <= b.x + b.width + 6 && p.y >= b.y - 6 && p.y <= b.y + b.height + 6
+
+    if (collapsed && inside) {
+      leaveAt = 0
+      if (!enterAt) {
+        enterAt = Date.now()
+      } else if (Date.now() - enterAt >= 450) {
+        if (store.settings.passThrough) setIgnoreMouse(false)
+        setCollapsed(false)
+        enterAt = 0
+      }
+    } else if (!collapsed && !inside && !overlayOpen && !process.env.SNAP) {
+      enterAt = 0
+      if (!leaveAt) {
+        leaveAt = Date.now()
+      } else if (Date.now() - leaveAt > 1200) {
+        setCollapsed(true)
+        if (store.settings.passThrough) setIgnoreMouse(true)
+        leaveAt = 0
+      }
+    } else {
+      enterAt = 0
+      leaveAt = 0
+    }
+  }, 150)
+
+  // Fullscreen presentation auto-hide + idle pause
+  setInterval(() => {
+    if (!win || win.isDestroyed()) return
+    const wantHide = store.settings.autoHideFullscreen && displayLooksFullscreen() && !hideByBoss
+    if (wantHide && win.isVisible()) {
+      win.hide()
+    } else if (!wantHide && !hideByBoss && !win.isVisible()) {
+      win.showInactive()
+    }
+    if (!store.settings.pauseWhenIdle) return
+    try {
+      const isIdle = powerMonitor.getSystemIdleTime() > store.settings.idleSeconds
+      send('pause', isIdle)
+    } catch {
+      // ignore
+    }
+  }, 5000)
+})
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll()
+  assets?.flushCaches()
+  if (store.session && store.settings.cloudWriteSync && activeMs > 5000) {
+    void pushDuration(activeMs, activeSince || Date.now() - activeMs)
+  }
+})
+
+app.on('window-all-closed', () => {
+  if (isQuitting) {
+    app.quit()
+  }
+})

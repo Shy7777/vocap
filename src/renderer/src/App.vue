@@ -1,0 +1,277 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useLexisApp } from './composables/useLexisApp'
+import { buildRecentCalendar } from './utils/date'
+import CapsuleBar from './components/CapsuleBar.vue'
+import LearningCard from './components/LearningCard.vue'
+import MyContentDrawer from './components/MyContentDrawer.vue'
+import WalkmanDrawer from './components/WalkmanDrawer.vue'
+import DictationDrawer from './components/DictationDrawer.vue'
+import WordbookDrawer from './components/WordbookDrawer.vue'
+import DashboardDrawer from './components/DashboardDrawer.vue'
+import OverviewDrawer from './components/OverviewDrawer.vue'
+import SettingsDrawer from './components/SettingsDrawer.vue'
+import ToastHost from './components/ToastHost.vue'
+
+const app = useLexisApp()
+
+const signedInToday = computed(() => {
+  if (app.lastSignIn.value?.ok) return true
+  const cal = buildRecentCalendar(app.state.value?.dashboard?.calendar, 1)
+  return !!cal[0]?.signedIn
+})
+
+const rootStyle = computed(() => {
+  const s = app.state.value?.settings
+  return {
+    '--lexis-capsule-alpha': String(s?.capsuleOpacity ?? 0.82),
+    '--lexis-card-alpha': String(s?.cardOpacity ?? 0.92)
+  }
+})
+
+function collapseCard(): void {
+  void window.api.setCollapsed(true)
+}
+
+function openFavQueueFromMyContent(): void {
+  app.closeDrawer()
+  app.setQueueScope('favs')
+}
+</script>
+
+<template>
+  <div v-if="app.state.value" :style="rootStyle" class="relative h-full w-full bg-transparent">
+    <CapsuleBar
+      v-if="app.collapsed.value"
+      :word="app.currentWord.value"
+      :accent="app.state.value.settings.accent"
+      :learned-count="app.totalLearnedCount.value"
+      :total-count="app.totalWordsCount.value"
+      :fav="app.currentWord.value ? app.isFav(app.currentWord.value.id) : false"
+      :paused="app.paused.value"
+      :walkman="app.walkman"
+      @hover-change="(h) => (app.capsuleHovered.value = h)"
+    />
+
+    <template v-else>
+      <LearningCard
+        v-show="app.activeDrawer.value === 'none'"
+        :word="app.currentWord.value"
+        :detail="app.currentDetail.value"
+        :book="app.state.value.book"
+        :mode="app.mode.value"
+        :tab="app.tab.value"
+        :queue-scope="app.queueScope.value"
+        :revealed="app.revealed.value"
+        :quiz="app.quiz.value"
+        :fav="app.currentWord.value ? app.isFav(app.currentWord.value.id) : false"
+        :fav-count="app.favCount.value"
+        :learned-count="app.totalLearnedCount.value"
+        :total-count="app.totalWordsCount.value"
+        :daily-goal="app.dailyGoal.value"
+        :daily-target="app.dailyTarget.value"
+        :learned-today="app.learnedTodayCount.value"
+        :daily-completed="app.dailyCompleted.value"
+        :signed-in-today="signedInToday"
+        :accent="app.state.value.settings.accent"
+        :ex-rate="app.state.value.settings.exRate"
+        :show-example-image="app.state.value.settings.showExampleImage"
+        :playing-key="app.audio.playingKey.value"
+        :queue-index="app.idx.value"
+        :queue-length="app.queue.value.length"
+        :register-esc-handler="app.registerEscHandler"
+        @update:mode="app.setMode"
+        @update:tab="(t) => (app.tab.value = t)"
+        @update:scope="app.setQueueScope"
+        @reveal="app.revealed.value = true"
+        @pick-quiz="app.pickQuizOption"
+        @mark="app.markWord"
+        @next="app.nextWord(false)"
+        @toggle-fav="app.toggleFav"
+        @open-my-content="app.openDrawer('my-content')"
+        @open-wordbook="app.openWordbook({ initialTab: 'all' })"
+        @open-dashboard="app.openDrawer('dashboard')"
+        @open-walkman="app.openWalkman({})"
+        @open-settings="app.openDrawer('settings')"
+        @collapse="collapseCard"
+        @play-word="
+          (acc) => app.currentWord.value && app.audio.playWord(app.currentWord.value, acc)
+        "
+        @play-url="
+          (url, key, fallbackText) =>
+            app.audio.playUrl(
+              url,
+              app.state.value?.settings.exRate || 1,
+              key,
+              fallbackText,
+              app.state.value?.settings.accent || 'US'
+            )
+        "
+        @speak="
+          (text, key, lemma, acc) =>
+            app.audio.speak(text, acc || app.state.value?.settings.accent || 'US', key, lemma)
+        "
+        @finish-daily="app.reportFinishDaily"
+        @add-extra-daily="app.addExtraDaily"
+      />
+
+      <MyContentDrawer
+        v-if="app.activeDrawer.value === 'my-content'"
+        :book="app.state.value.book"
+        :words="app.state.value.words"
+        :chapters="app.state.value.chapters"
+        :progress="app.state.value.progress"
+        :register-esc-handler="app.registerEscHandler"
+        @close="app.closeDrawer"
+        @open-walkman="
+          (source, openSettings) => app.openWalkman({ initialSource: source, openSettings }, true)
+        "
+        @open-dictation-units="app.openDictation({ initialStep: 'units' }, true)"
+        @open-dictation-source="
+          (wordIds, title) =>
+            app.openDictation(
+              { initialStep: 'setup', customWordIds: wordIds, customTitle: title },
+              true
+            )
+        "
+        @open-wordbook="
+          (tab, dateFilter) =>
+            app.openWordbook({ initialTab: tab, initialDateFilter: dateFilter || null }, true)
+        "
+        @open-fav-queue="openFavQueueFromMyContent"
+      />
+
+      <WalkmanDrawer
+        v-if="app.activeDrawer.value === 'walkman'"
+        :walkman="app.walkman"
+        :register-esc-handler="app.registerEscHandler"
+        :open-settings-on-mount="app.walkmanLaunch.value.openSettings"
+        :show-back="app.drawerStack.value.length > 0"
+        @minimize="app.minimizeWalkmanToCapsule"
+        @exit-back="app.exitWalkman(true)"
+        @exit-close="app.exitWalkman(false)"
+        @update-config="app.updateWalkmanConfig"
+        @toggle-fav="app.toggleFavById"
+      />
+
+      <DictationDrawer
+        v-if="app.activeDrawer.value === 'dictation'"
+        :words="app.state.value.words"
+        :chapters="app.state.value.chapters"
+        :progress="app.state.value.progress"
+        :accent="app.state.value.settings.accent"
+        :config="app.state.value.settings.dictation"
+        :initial-step="app.dictationLaunch.value.initialStep"
+        :custom-word-ids="app.dictationLaunch.value.customWordIds"
+        :custom-title="app.dictationLaunch.value.customTitle"
+        :show-back="app.drawerStack.value.length > 0"
+        :register-esc-handler="app.registerEscHandler"
+        @back="app.goBackDrawer"
+        @close="app.closeDrawer"
+        @update-config="
+          (partial) =>
+            app.saveSettings({
+              dictation: { ...app.state.value!.settings.dictation, ...partial }
+            })
+        "
+        @toggle-fav="app.toggleFavById"
+      />
+
+      <WordbookDrawer
+        v-if="app.activeDrawer.value === 'wordbook'"
+        :book="app.state.value.book"
+        :words="app.state.value.words"
+        :chapters="app.state.value.chapters"
+        :progress="app.state.value.progress"
+        :accent="app.state.value.settings.accent"
+        :initial-tab="app.wordbookLaunch.value.initialTab"
+        :initial-date-filter="app.wordbookLaunch.value.initialDateFilter"
+        :show-back="app.drawerStack.value.length > 0"
+        :register-esc-handler="app.registerEscHandler"
+        @back="app.goBackDrawer"
+        @close="app.closeDrawer"
+        @toggle-fav="app.toggleFavById"
+        @open-walkman="
+          (wordIds, title) =>
+            app.openWalkman(
+              {
+                initialSource: 'custom',
+                customWordIds: wordIds,
+                customTitle: title,
+                openSettings: true
+              },
+              true
+            )
+        "
+        @open-dictation="
+          (wordIds, title) =>
+            app.openDictation(
+              { initialStep: 'setup', customWordIds: wordIds, customTitle: title },
+              true
+            )
+        "
+      />
+
+      <DashboardDrawer
+        v-if="app.activeDrawer.value === 'dashboard'"
+        :session="app.state.value.session"
+        :plan="app.state.value.plan"
+        :dashboard="app.state.value.dashboard"
+        :book="app.state.value.book"
+        :learned-count="app.totalLearnedCount.value"
+        :total-count="app.totalWordsCount.value"
+        :learned-today="app.learnedTodayCount.value"
+        :syncing="app.syncing.value"
+        :signing-in="app.signingIn.value"
+        :last-sign-in="app.lastSignIn.value"
+        :remote-books="app.remoteBooks.value"
+        :books-loading="app.booksLoading.value"
+        :switching-book-id="app.switchingBookId.value"
+        :register-esc-handler="app.registerEscHandler"
+        @close="app.closeDrawer"
+        @sync="app.syncNow"
+        @sign-in="app.triggerSignIn"
+        @update-daily-goal="app.updateDailyGoal"
+        @finish-daily="app.reportFinishDaily"
+        @load-wordbooks="app.loadWordbooks"
+        @switch-book="app.switchWordbook"
+        @open-overview="app.openOverview(true)"
+      />
+
+      <OverviewDrawer
+        v-if="app.activeDrawer.value === 'overview'"
+        :session="app.state.value.session"
+        :show-back="app.drawerStack.value.length > 0"
+        @back="app.goBackDrawer"
+        @close="app.closeDrawer"
+        @open-settings="app.openDrawer('settings', true)"
+        @toast="app.showToast"
+      />
+
+      <SettingsDrawer
+        v-if="app.activeDrawer.value === 'settings'"
+        :settings="app.state.value.settings"
+        :preferences="app.state.value.preferences"
+        :session="app.state.value.session"
+        :plan="app.state.value.plan"
+        :cache="app.state.value.cache"
+        :learned-count="app.totalLearnedCount.value"
+        :total-count="app.totalWordsCount.value"
+        :syncing="app.syncing.value"
+        @close="app.closeDrawer"
+        @preview-settings="app.previewSettings"
+        @save-settings="app.saveSettings"
+        @save-preferences="app.savePreferences"
+        @sync="app.syncNow"
+        @logout="app.logout"
+        @login-success="app.onLoginSuccess"
+      />
+    </template>
+
+    <ToastHost
+      :visible="app.toast.value.visible"
+      :message="app.toast.value.message"
+      :tone="app.toast.value.tone"
+    />
+  </div>
+</template>

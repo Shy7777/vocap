@@ -1,0 +1,358 @@
+import { ref } from 'vue'
+import type { AccentType, WordItem } from '@shared/types'
+
+const base64Cache = new Map<string, string | null>()
+const alphabetCache = new Map<string, string | null>()
+const remoteCache = new Map<string, string | null>()
+const ttsCache = new Map<string, string | null>()
+const playingKey = ref<string | null>(null)
+let activeAudio: HTMLAudioElement | null = null
+let activeCancel: (() => void) | null = null
+let genCounter = 0
+
+function stopCurrent(): void {
+  genCounter += 1
+  if (activeCancel) {
+    const cancel = activeCancel
+    activeCancel = null
+    cancel()
+  }
+  if (activeAudio) {
+    try {
+      activeAudio.pause()
+      activeAudio.currentTime = 0
+    } catch {
+      // ignore
+    }
+    activeAudio = null
+  }
+  try {
+    speechSynthesis.cancel()
+  } catch {
+    // ignore
+  }
+  playingKey.value = null
+}
+
+function playDataAudio(
+  b64: string,
+  rate: number,
+  key: string,
+  waitForEnd = false
+): Promise<boolean> {
+  const myGen = genCounter
+  return new Promise((resolve) => {
+    const audio = new Audio(`data:audio/mpeg;base64,${b64}`)
+    audio.volume = 1
+    audio.playbackRate = Number(rate) || 1
+    activeAudio = audio
+    playingKey.value = key
+
+    let settled = false
+    const finish = (ok: boolean): void => {
+      if (settled) return
+      settled = true
+      if (activeCancel === onAbort) activeCancel = null
+      if (playingKey.value === key) playingKey.value = null
+      resolve(ok)
+    }
+
+    const onAbort = (): void => {
+      try {
+        audio.pause()
+      } catch {
+        // ignore
+      }
+      finish(false)
+    }
+    activeCancel = onAbort
+
+    audio.onended = () => finish(genCounter === myGen)
+    audio.onerror = () => finish(false)
+
+    audio
+      .play()
+      .then(() => {
+        if (!waitForEnd) resolve(true)
+      })
+      .catch(() => finish(false))
+  })
+}
+
+function officialSpeechUrl(text: string, accent: AccentType): string {
+  const dir = accent === 'UK' ? 'UK/UK-speech' : 'US/US-speech'
+  const clean = text.trim().toLowerCase()
+  return `https://hwstatic.beingfine.cn/speeches/${dir}/${encodeURIComponent(clean)}.mp3`
+}
+
+async function fetchCachedRemote(url: string): Promise<string | null> {
+  if (!remoteCache.has(url)) {
+    const b64 = await window.api.fetchRemoteAudio(url)
+    remoteCache.set(url, b64)
+  }
+  return remoteCache.get(url) ?? null
+}
+
+const UK_PREFERRED_VOICES = ['Martha', 'Serena', 'Kate', 'Shelley', 'Stephanie', 'Daniel', 'Arthur']
+const US_PREFERRED_VOICES = ['Samantha', 'Nicky', 'Ava', 'Allison', 'Shelley', 'Alex', 'Aaron']
+const ZH_PREFERRED_VOICES = ['Tingting', 'Ting-Ting', 'Meijia', 'Sinji', 'Yu-shu']
+
+function pickVoice(langType: AccentType | 'ZH'): SpeechSynthesisVoice | null {
+  try {
+    const voices = speechSynthesis.getVoices()
+    if (!voices.length) return null
+    if (langType === 'ZH') {
+      const zhVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('zh'))
+      for (const name of ZH_PREFERRED_VOICES) {
+        const hit = zhVoices.find((v) => v.name.toLowerCase().includes(name.toLowerCase()))
+        if (hit) return hit
+      }
+      return zhVoices[0] || null
+    }
+    const targetLang = langType === 'UK' ? 'en-gb' : 'en-us'
+    const preferred = langType === 'UK' ? UK_PREFERRED_VOICES : US_PREFERRED_VOICES
+    const langVoices = voices.filter((v) => v.lang.toLowerCase().replace('_', '-') === targetLang)
+    for (const name of preferred) {
+      const hit = langVoices.find((v) => v.name.toLowerCase().includes(name.toLowerCase()))
+      if (hit) return hit
+    }
+    return langVoices[0] || null
+  } catch {
+    return null
+  }
+}
+
+function speakTtsPromise(
+  text: string,
+  langType: AccentType | 'ZH',
+  rate: number,
+  key: string
+): Promise<boolean> {
+  const myGen = genCounter
+  if (!text) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (ok: boolean): void => {
+      if (settled) return
+      settled = true
+      if (activeCancel === onAbort) activeCancel = null
+      if (playingKey.value === key) playingKey.value = null
+      resolve(ok)
+    }
+    const onAbort = (): void => {
+      try {
+        speechSynthesis.cancel()
+      } catch {
+        // ignore
+      }
+      finish(false)
+    }
+    activeCancel = onAbort
+
+    try {
+      const u = new SpeechSynthesisUtterance(text)
+      u.lang = langType === 'ZH' ? 'zh-CN' : langType === 'UK' ? 'en-GB' : 'en-US'
+      const voice = pickVoice(langType)
+      if (voice) u.voice = voice
+      u.rate = rate
+      playingKey.value = key
+      u.onend = () => finish(genCounter === myGen)
+      u.onerror = () => finish(false)
+      speechSynthesis.speak(u)
+    } catch {
+      finish(false)
+    }
+  })
+}
+
+async function resolveWordBase64(word: WordItem, accent: AccentType): Promise<string | null> {
+  const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
+  const cacheKey = `${word.id}:${kind}`
+  if (!base64Cache.has(cacheKey)) {
+    const b64 = await window.api.getAudio(word.id, kind)
+    base64Cache.set(cacheKey, b64)
+  }
+  const local = base64Cache.get(cacheKey)
+  if (local) return local
+  return fetchCachedRemote(officialSpeechUrl(word.w, kind))
+}
+
+export function useAudio() {
+  async function playWord(word: WordItem, accent: AccentType = 'US'): Promise<void> {
+    const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
+    const playId = `word:${word.id}:${kind}`
+    stopCurrent()
+    const b64 = await resolveWordBase64(word, kind)
+    if (b64) {
+      await playDataAudio(b64, 1, playId, false)
+      return
+    }
+    void speakTtsPromise(word.w, kind, 0.92, playId)
+  }
+
+  // Sequential helper for Walkman: waits until playback finishes (returns false if cancelled)
+  async function playWordEnded(
+    word: WordItem,
+    accent: AccentType,
+    rate = 1,
+    key = `wm-word:${word.id}`
+  ): Promise<boolean> {
+    const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
+    const b64 = await resolveWordBase64(word, kind)
+    if (b64) {
+      return playDataAudio(b64, rate, key, true)
+    }
+    return speakTtsPromise(word.w, kind, Math.max(0.6, rate * 0.92), key)
+  }
+
+  async function fetchCachedAlphabet(clipKey: string): Promise<string | null> {
+    if (!alphabetCache.has(clipKey)) {
+      const b64 = await window.api.getAlphabet(clipKey)
+      alphabetCache.set(clipKey, b64)
+    }
+    return alphabetCache.get(clipKey) ?? null
+  }
+
+  async function preloadAlphabet(clipKeys: string[]): Promise<void> {
+    const missing = Array.from(new Set(clipKeys)).filter((k) => !alphabetCache.has(k))
+    if (!missing.length) return
+    await Promise.all(missing.map((k) => fetchCachedAlphabet(k)))
+  }
+
+  // Official studio female 4-intonation letter bank (assets/alphabet/{1..4}_{a..z}.mp3 & space.mp3)
+  async function playAlphabetEnded(
+    clipKey: string,
+    accent: AccentType,
+    key = `wm-alpha:${clipKey}`
+  ): Promise<boolean> {
+    const clean = clipKey.trim().toLowerCase()
+    const b64 = await fetchCachedAlphabet(clean)
+    if (b64) {
+      return playDataAudio(b64, 1.0, key, true)
+    }
+    if (clean === 'space') return true
+    const ch = clean.slice(-1)
+    if (!/^[a-z]$/.test(ch)) return true
+    return speakTtsPromise(ch, accent === 'UK' ? 'UK' : 'US', 1.0, key)
+  }
+
+  async function playLetterEnded(
+    letter: string,
+    accent: AccentType,
+    key = `wm-letter:${letter}`,
+    variant: 1 | 2 | 3 | 4 = 2
+  ): Promise<boolean> {
+    const ch = letter.toLowerCase()
+    if (!/^[a-z]$/.test(ch)) return true
+    return playAlphabetEnded(`${variant}_${ch}`, accent, key)
+  }
+
+  async function playUrlEnded(url: string, rate: number, key: string): Promise<boolean> {
+    if (!url) return false
+    const b64 = await fetchCachedRemote(url)
+    if (!b64) return false
+    return playDataAudio(b64, rate, key, true)
+  }
+
+  async function speakChineseEnded(
+    text: string,
+    key = 'wm-zh',
+    word = '',
+    type: 1 | 2 = 1
+  ): Promise<boolean> {
+    const clean = text.trim()
+    if (!clean) return true
+    const cacheKey = `${type}:${clean}`
+    try {
+      if (!ttsCache.has(cacheKey)) {
+        const b64 = await window.api.synthesizeTts(type, clean, word)
+        ttsCache.set(cacheKey, b64)
+      }
+      const b64 = ttsCache.get(cacheKey)
+      if (b64) {
+        return playDataAudio(b64, 1, key, true)
+      }
+    } catch {
+      // fall back to native zh-CN TTS when guest/offline
+    }
+    return speakTtsPromise(clean, 'ZH', 1.02, key)
+  }
+
+  async function playUrl(
+    url: string,
+    rate: number,
+    key: string,
+    fallbackText?: string,
+    fallbackAccent: AccentType = 'US'
+  ): Promise<void> {
+    if (!url) return
+    if (playingKey.value === key) {
+      stopCurrent()
+      return
+    }
+    stopCurrent()
+    playingKey.value = key
+    const b64 = await fetchCachedRemote(url)
+    if (b64) {
+      await playDataAudio(b64, rate, key, false)
+      return
+    }
+    playingKey.value = null
+    if (fallbackText) {
+      void speakTtsPromise(fallbackText, fallbackAccent, 0.92, key)
+    }
+  }
+
+  // Plays official CDN UK/US audio (trying lemma if inflected form returns 403), then falls back to TTS
+  async function speak(
+    text: string,
+    accent: AccentType = 'US',
+    key = 'tts',
+    lemma?: string
+  ): Promise<void> {
+    const clean = text.trim()
+    if (!clean) return
+    if (playingKey.value === key) {
+      stopCurrent()
+      return
+    }
+    stopCurrent()
+    playingKey.value = key
+    const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
+    if (clean.length <= 40 && !/[.!?。]/.test(clean)) {
+      const b64 = await fetchCachedRemote(officialSpeechUrl(clean, kind))
+      if (b64) {
+        await playDataAudio(b64, 1, key, false)
+        return
+      }
+      if (lemma && lemma.toLowerCase() !== clean.toLowerCase()) {
+        const lemmaB64 = await fetchCachedRemote(officialSpeechUrl(lemma, kind))
+        if (lemmaB64) {
+          await playDataAudio(lemmaB64, 1, key, false)
+          return
+        }
+      }
+    }
+    playingKey.value = null
+    void speakTtsPromise(clean, kind, 0.92, key)
+  }
+
+  function getGeneration(): number {
+    return genCounter
+  }
+
+  return {
+    playingKey,
+    playWord,
+    playWordEnded,
+    preloadAlphabet,
+    playAlphabetEnded,
+    playLetterEnded,
+    playUrlEnded,
+    speakChineseEnded,
+    playUrl,
+    speak,
+    stop: stopCurrent,
+    getGeneration
+  }
+}

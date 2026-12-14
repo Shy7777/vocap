@@ -1,0 +1,117 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root,
+.dark {
+  --background: #101116;
+  --foreground: #f4f4f6;
+  --card: rgba(15, 16, 21, 0.91);
+  --card-foreground: #f4f4f6;
+  --popover: #161820;
+  --popover-foreground: #f4f4f6;
+  --primary: #ff9f2e;
+  --primary-foreground: #14110e;
+  --secondary: rgba(255, 255, 255, 0.08);
+  --secondary-foreground: #ededf0;
+  --muted: rgba(255, 255, 255, 0.055);
+  --muted-foreground: rgba(255, 255, 255, 0.56);
+  --accent: rgba(255, 159, 46, 0.16);
+  --accent-foreground: #ffb457;
+  --destructive: #ef4444;
+  --destructive-foreground: #fafafa;
+  --border: rgba(255, 255, 255, 0.09);
+  --input: rgba(255, 255, 255, 0.1);
+  --ring: rgba(255, 159, 46, 0.45);
+  --radius: 0.75rem;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html,
+  body,
+  #app {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background: transparent !important;
+    overflow: hidden;
+  }
+
+  body {
+    font-family:
+      -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', sans-serif;
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    cursor: default;
+  }
+}
+
+/* Pure alpha-transparent floating surfaces with live configurable opacity */
+.lexis-capsule-surface {
+  background: rgba(16, 17, 22, var(--lexis-capsule-alpha, 0.82));
+  border: 1px solid rgba(255, 255, 255, calc(var(--lexis-capsule-alpha, 0.82) * 0.14 + 0.04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.lexis-card-surface {
+  background: rgba(15, 16, 21, var(--lexis-card-alpha, 0.92));
+  border: 1px solid rgba(255, 255, 255, calc(var(--lexis-card-alpha, 0.92) * 0.12 + 0.04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.lexis-drawer-surface {
+  background: rgba(16, 17, 23, var(--lexis-card-alpha, 0.92));
+  border: 1px solid rgba(255, 255, 255, calc(var(--lexis-card-alpha, 0.92) * 0.12 + 0.04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.lexis-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.lexis-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.lexis-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+.lexis-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}

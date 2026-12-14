@@ -1,0 +1,1057 @@
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import type {
+  AppState,
+  DetailTab,
+  QueueScope,
+  RemoteWordBook,
+  Settings,
+  SignInResult,
+  StudyMode,
+  StudyPreferences,
+  WalkmanConfig,
+  WordDetail,
+  WordItem,
+  WordMark,
+  WordMetaPatch
+} from '@shared/types'
+import { useAudio } from './useAudio'
+import { useWalkman } from './useWalkman'
+
+export interface QuizOption {
+  wordId: number
+  word: string
+  p: string
+  i: string
+  right: boolean
+  isConfuse: boolean
+}
+
+export interface QuizState {
+  forId: number
+  opts: QuizOption[]
+  answer: number
+  picked: number | null
+  hasConfuse: boolean
+}
+
+export type ActiveDrawer =
+  | 'none'
+  | 'my-content'
+  | 'walkman'
+  | 'dictation'
+  | 'wordbook'
+  | 'dashboard'
+  | 'overview'
+  | 'settings'
+export type ToastTone = 'default' | 'success' | 'warning' | 'error'
+
+export interface WalkmanLaunchOpts {
+  initialSource?: 'today' | 'review' | 'learned' | 'preview' | 'favs' | 'custom'
+  customWordIds?: number[]
+  customTitle?: string
+  openSettings?: boolean
+}
+
+export interface DictationLaunchOpts {
+  initialStep?: 'source' | 'units' | 'setup'
+  customWordIds?: number[]
+  customTitle?: string
+}
+
+export interface WordbookLaunchOpts {
+  initialTab?: 'all' | 'unlearned' | 'reviewing' | 'mastered' | 'known'
+  initialDateFilter?: string | null
+}
+
+export function useLexisApp() {
+  const audio = useAudio()
+
+  const state = ref<AppState | null>(null)
+  const collapsed = ref(true)
+  const paused = ref(false)
+  const capsuleHovered = ref(false)
+  const mode = ref<StudyMode>('recall')
+  const tab = ref<DetailTab>('senses')
+  const queueScope = ref<QueueScope>('daily')
+  const activeDrawer = ref<ActiveDrawer>('none')
+  const drawerStack = ref<ActiveDrawer[]>([])
+  const walkmanLaunch = ref<WalkmanLaunchOpts>({})
+  const dictationLaunch = ref<DictationLaunchOpts>({})
+  const wordbookLaunch = ref<WordbookLaunchOpts>({})
+  const escHandlers: Array<() => boolean> = []
+  let settingsSaveGen = 0
+
+  const queue = ref<number[]>([])
+  const idx = ref(0)
+  const revealed = ref(false)
+  const quiz = ref<QuizState | null>(null)
+  const dailyCompleted = ref(false)
+  const extraDailyBonus = ref(0)
+
+  const detailMap = reactive<Record<number, WordDetail | null>>({})
+  const detailLoading = reactive<Record<number, boolean>>({})
+
+  const syncing = ref(false)
+  const signingIn = ref(false)
+  const lastSignIn = ref<SignInResult | null>(null)
+  const remoteBooks = ref<RemoteWordBook[]>([])
+  const booksLoading = ref(false)
+  const switchingBookId = ref<number | null>(null)
+
+  const toast = ref<{ message: string; tone: ToastTone; visible: boolean }>({
+    message: '',
+    tone: 'default',
+    visible: false
+  })
+  let toastTimer: ReturnType<typeof setTimeout> | null = null
+  let quizAdvanceTimer: ReturnType<typeof setTimeout> | null = null
+  let rotateTimer: ReturnType<typeof setInterval> | null = null
+  let durationTimer: ReturnType<typeof setInterval> | null = null
+  let lastRotateAt = Date.now()
+  let sessionStart = Date.now()
+
+  const wordById = computed(() => {
+    const map = new Map<number, WordItem>()
+    for (const w of state.value?.words || []) {
+      map.set(w.id, w)
+    }
+    return map
+  })
+
+  const wordByLower = computed(() => {
+    const map = new Map<string, WordItem>()
+    for (const w of state.value?.words || []) {
+      map.set(w.w.toLowerCase(), w)
+    }
+    return map
+  })
+
+  const currentWord = computed<WordItem | null>(() => {
+    if (!state.value || !state.value.words.length) return null
+    const id = queue.value[idx.value]
+    if (id != null) {
+      return wordById.value.get(id) || state.value.words[0] || null
+    }
+    return state.value.words[0] || null
+  })
+
+  const currentDetail = computed<WordDetail | null>(() => {
+    const w = currentWord.value
+    if (!w) return null
+    return detailMap[w.id] ?? null
+  })
+
+  const totalWordsCount = computed(() => state.value?.words.length || 0)
+  const totalLearnedCount = computed(() => {
+    const learned = state.value?.progress.learned || {}
+    let count = 0
+    for (const w of state.value?.words || []) {
+      if (learned[String(w.id)]) count++
+    }
+    return count
+  })
+  const favCount = computed(
+    () => Object.values(state.value?.progress.favs || {}).filter(Boolean).length
+  )
+  const dailyGoal = computed(() => state.value?.plan?.mainbook_daily_learn || 10)
+  const dailyTarget = computed(() => dailyGoal.value + extraDailyBonus.value)
+
+  const learnedTodayCount = computed(() => {
+    const learned = state.value?.progress.learned || {}
+    const startOfDay = new Date()
+    startOfDay.setHours(0, 0, 0, 0)
+    const startTs = startOfDay.getTime()
+    let count = 0
+    for (const w of state.value?.words || []) {
+      const rec = learned[String(w.id)]
+      if (rec && rec.at >= startTs) count++
+    }
+    return count
+  })
+
+  const dailyRemaining = computed(() => {
+    const words = state.value?.words || []
+    const learned = state.value?.progress.learned || {}
+    const unlearned = words.filter((w) => !learned[String(w.id)])
+    return Math.min(unlearned.length, Math.max(dailyTarget.value - learnedTodayCount.value, 0))
+  })
+
+  function isFav(id: number): boolean {
+    return !!state.value?.progress.favs?.[String(id)]
+  }
+
+  function showToast(message: string, tone: ToastTone = 'default'): void {
+    toast.value = { message, tone, visible: true }
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => {
+      toast.value.visible = false
+    }, 1800)
+  }
+
+  function registerEscHandler(fn: () => boolean): () => void {
+    escHandlers.push(fn)
+    return () => {
+      const i = escHandlers.lastIndexOf(fn)
+      if (i >= 0) escHandlers.splice(i, 1)
+    }
+  }
+
+  function applyWordPatches(patches: WordMetaPatch[]): void {
+    if (!state.value || !patches.length) return
+    let activeUpdated = false
+    for (const p of patches) {
+      const target = wordById.value.get(p.id)
+      if (!target) continue
+      if (p.us) target.us = p.us
+      if (p.uk) target.uk = p.uk
+      if (p.senses?.length) target.senses = p.senses
+      if (currentWord.value?.id === p.id) {
+        activeUpdated = true
+      }
+    }
+    if (activeUpdated && mode.value === 'quiz' && currentWord.value) {
+      quiz.value = buildQuizFor(currentWord.value)
+    }
+  }
+
+  function prefetchUpcoming(count = 6): void {
+    if (!queue.value.length) return
+    const ids: number[] = []
+    for (let step = 0; step < Math.min(count, queue.value.length); step++) {
+      const wid = queue.value[(idx.value + step) % queue.value.length]
+      if (wid != null) ids.push(wid)
+    }
+    if (ids.length) {
+      window.api.prefetchWords(ids)
+    }
+  }
+
+  async function ensureDetail(id: number): Promise<WordDetail | null> {
+    if (detailMap[id] !== undefined) return detailMap[id]
+    if (detailLoading[id]) return null
+    detailLoading[id] = true
+    try {
+      const d = await window.api.getDetail(id)
+      detailMap[id] = d || null
+      if (d) {
+        applyWordPatches([
+          {
+            id: d.id,
+            us: d.us,
+            uk: d.uk,
+            senses: d.senses
+          }
+        ])
+      }
+      return detailMap[id]
+    } catch {
+      detailMap[id] = null
+      return null
+    } finally {
+      detailLoading[id] = false
+    }
+  }
+
+  function rebuildQueue(preserveCurrent = false): void {
+    if (!state.value) return
+    const prevId = preserveCurrent ? currentWord.value?.id : undefined
+    const words = state.value.words
+    const learned = state.value.progress.learned || {}
+    const favs = state.value.progress.favs || {}
+
+    let nextIds: number[]
+    dailyCompleted.value = false
+
+    if (queueScope.value === 'favs') {
+      const starred = words.filter((w) => favs[String(w.id)])
+      nextIds = starred.length ? starred.map((w) => w.id) : words.map((w) => w.id)
+    } else if (queueScope.value === 'all') {
+      nextIds = words.map((w) => w.id)
+    } else {
+      const remaining = dailyRemaining.value
+      const unlearned = words.filter((w) => !learned[String(w.id)])
+      if (remaining > 0 && unlearned.length > 0) {
+        nextIds = unlearned.slice(0, remaining).map((w) => w.id)
+      } else {
+        dailyCompleted.value = true
+        // When today's goal is already complete, review learned words (most recent first) instead of silently looping new batches
+        const learnedWords = words
+          .filter((w) => !!learned[String(w.id)])
+          .sort((a, b) => (learned[String(b.id)]?.at || 0) - (learned[String(a.id)]?.at || 0))
+        nextIds = learnedWords.length ? learnedWords.map((w) => w.id) : words.map((w) => w.id)
+      }
+    }
+
+    queue.value = nextIds
+    if (prevId != null) {
+      const existing = nextIds.indexOf(prevId)
+      idx.value = existing >= 0 ? existing : 0
+    } else {
+      idx.value = 0
+    }
+    revealed.value = false
+    quiz.value = null
+  }
+
+  function addExtraDaily(): void {
+    const step = Math.max(dailyGoal.value, 5)
+    // Raise target above current learnedTodayCount by one batch (e.g. +10 words)
+    const base = Math.max(dailyTarget.value, learnedTodayCount.value)
+    extraDailyBonus.value = base + step - dailyGoal.value
+    queueScope.value = 'daily'
+    rebuildQueue(false)
+    showToast(`已加量 ${step} 个新词，继续加油！`, 'success')
+  }
+
+  function buildQuizFor(w: WordItem): QuizState {
+    const words = state.value?.words || []
+    const detail = detailMap[w.id]
+    const picks: Array<{ item: WordItem; isConfuse: boolean }> = []
+    const usedIds = new Set<number>([w.id])
+
+    // 1. Prioritize real confusable words from decrypted zpk details
+    if (detail?.confuse?.length) {
+      for (const cw of detail.confuse) {
+        if (picks.length >= 3) break
+        const candidate = wordByLower.value.get(cw.toLowerCase())
+        if (candidate && !usedIds.has(candidate.id) && candidate.senses?.length) {
+          usedIds.add(candidate.id)
+          picks.push({ item: candidate, isConfuse: true })
+        }
+      }
+    }
+
+    // 2. Fill remaining distractors preferring same POS, then random words
+    const targetPos = w.senses?.[0]?.p || ''
+    const samePosPool = words.filter(
+      (x) => !usedIds.has(x.id) && x.senses?.length && x.senses[0].p === targetPos
+    )
+    const fallbackPool = words.filter((x) => !usedIds.has(x.id) && x.senses?.length)
+
+    while (picks.length < 3 && samePosPool.length) {
+      const r = Math.floor(Math.random() * samePosPool.length)
+      const chosen = samePosPool.splice(r, 1)[0]
+      if (!usedIds.has(chosen.id)) {
+        usedIds.add(chosen.id)
+        picks.push({ item: chosen, isConfuse: false })
+      }
+    }
+
+    while (picks.length < 3 && fallbackPool.length) {
+      const r = Math.floor(Math.random() * fallbackPool.length)
+      const chosen = fallbackPool.splice(r, 1)[0]
+      if (!usedIds.has(chosen.id)) {
+        usedIds.add(chosen.id)
+        picks.push({ item: chosen, isConfuse: false })
+      }
+    }
+
+    const opts: QuizOption[] = [
+      {
+        wordId: w.id,
+        word: w.w,
+        p: w.senses?.[0]?.p || '',
+        i: w.senses?.[0]?.i || '',
+        right: true,
+        isConfuse: false
+      },
+      ...picks.map(({ item, isConfuse }) => ({
+        wordId: item.id,
+        word: item.w,
+        p: item.senses?.[0]?.p || '',
+        i: item.senses?.[0]?.i || '',
+        right: false,
+        isConfuse
+      }))
+    ]
+
+    for (let i = opts.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[opts[i], opts[j]] = [opts[j], opts[i]]
+    }
+
+    return {
+      forId: w.id,
+      opts,
+      answer: opts.findIndex((o) => o.right),
+      picked: null,
+      hasConfuse: picks.some((p) => p.isConfuse)
+    }
+  }
+
+  function ensureQuiz(): void {
+    const w = currentWord.value
+    if (!w || mode.value !== 'quiz') return
+    if (!quiz.value || quiz.value.forId !== w.id) {
+      quiz.value = buildQuizFor(w)
+    }
+  }
+
+  function nextWord(requeue = false): void {
+    if (!queue.value.length) return
+    if (quizAdvanceTimer) {
+      clearTimeout(quizAdvanceTimer)
+      quizAdvanceTimer = null
+    }
+    const w = currentWord.value
+    if (requeue && w) {
+      queue.value = [...queue.value, w.id]
+    }
+    idx.value = (idx.value + 1) % queue.value.length
+    revealed.value = false
+    quiz.value = null
+    lastRotateAt = Date.now()
+  }
+
+  function prevWord(): void {
+    if (!queue.value.length) return
+    idx.value = (idx.value - 1 + queue.value.length) % queue.value.length
+    revealed.value = false
+    quiz.value = null
+    lastRotateAt = Date.now()
+  }
+
+  async function markWord(mark: WordMark): Promise<void> {
+    const w = currentWord.value
+    if (!w || !state.value) return
+    const res = await window.api.mark(w.id, w.w, mark)
+    state.value.progress = res.progress
+
+    if (mark === 'known' || mark === 'familiar') {
+      showToast(
+        mark === 'known' ? '已标记「熟」并同步 (+7天)' : '已标记「认识」并同步 (+1天)',
+        'success'
+      )
+      if (queueScope.value === 'daily') {
+        const remaining = queue.value.filter((id) => id !== w.id)
+        if (remaining.length > 0) {
+          queue.value = remaining
+          idx.value = idx.value % remaining.length
+          revealed.value = false
+          quiz.value = null
+          return
+        }
+        dailyCompleted.value = true
+        showToast('今日计划已完成！可在统计页上报打卡', 'success')
+        rebuildQueue(false)
+        return
+      }
+      nextWord(false)
+    } else {
+      showToast(
+        mark === 'fuzzy' ? '标记「模糊」，稍后巩固' : '标记「不认识」，加入队尾重练',
+        'warning'
+      )
+      nextWord(true)
+    }
+  }
+
+  async function pickQuizOption(optionIndex: number): Promise<void> {
+    if (!quiz.value || quiz.value.picked !== null) return
+    const w = currentWord.value
+    if (!w) return
+    quiz.value.picked = optionIndex
+    const isCorrect = optionIndex === quiz.value.answer
+    if (isCorrect) {
+      const res = await window.api.mark(w.id, w.w, 'familiar')
+      if (state.value) state.value.progress = res.progress
+    }
+    quizAdvanceTimer = setTimeout(
+      () => {
+        quizAdvanceTimer = null
+        if (isCorrect && queueScope.value === 'daily') {
+          const remaining = queue.value.filter((id) => id !== w.id)
+          if (remaining.length > 0) {
+            queue.value = remaining
+            idx.value = idx.value % remaining.length
+            quiz.value = null
+            return
+          }
+          dailyCompleted.value = true
+          rebuildQueue(false)
+          return
+        }
+        nextWord(!isCorrect)
+      },
+      isCorrect ? 650 : 1200
+    )
+  }
+
+  async function toggleFavById(id: number): Promise<void> {
+    if (!state.value) return
+    const nextVal = !isFav(id)
+    const on = await window.api.fav(id, nextVal)
+    if (on) {
+      state.value.progress.favs[String(id)] = true
+    } else {
+      delete state.value.progress.favs[String(id)]
+    }
+    showToast(on ? '已加入收藏 ★' : '已取消收藏')
+  }
+
+  async function toggleFav(): Promise<void> {
+    const w = currentWord.value
+    if (!w) return
+    await toggleFavById(w.id)
+  }
+
+  function setMode(nextMode: StudyMode): void {
+    mode.value = nextMode
+    revealed.value = false
+    quiz.value = null
+    if (nextMode === 'quiz') {
+      ensureQuiz()
+    }
+  }
+
+  function setQueueScope(scope: QueueScope): void {
+    if (scope === 'favs' && favCount.value === 0) {
+      showToast('还没有收藏的单词，先点 ★ 收藏吧', 'warning')
+      return
+    }
+    queueScope.value = scope
+    rebuildQueue(false)
+    const label = scope === 'daily' ? '今日计划' : scope === 'favs' ? '收藏单词' : '全部词表'
+    showToast(`已切换队列：${label}`)
+  }
+
+  const walkman = useWalkman({ state, ensureDetail })
+
+  function openDrawer(drawer: ActiveDrawer, pushHistory = false): void {
+    if (pushHistory && activeDrawer.value !== 'none' && activeDrawer.value !== drawer) {
+      drawerStack.value = [...drawerStack.value, activeDrawer.value]
+    } else if (!pushHistory) {
+      drawerStack.value = []
+    }
+    activeDrawer.value = drawer
+    if (drawer === 'dashboard') {
+      void refreshDashboard()
+    }
+  }
+
+  function openWalkman(opts: WalkmanLaunchOpts = {}, pushHistory = false): void {
+    walkmanLaunch.value = { ...opts }
+    walkman.configureSession(opts)
+    openDrawer('walkman', pushHistory)
+  }
+
+  function minimizeWalkmanToCapsule(): void {
+    walkman.active.value = true
+    walkmanLaunch.value = { ...walkmanLaunch.value, openSettings: false }
+    void window.api.setCollapsed(true)
+  }
+
+  function exitWalkman(goBack = true): void {
+    walkman.stopAndExit()
+    if (goBack) {
+      goBackDrawer()
+    } else {
+      closeDrawer()
+    }
+  }
+
+  function openDictation(opts: DictationLaunchOpts = {}, pushHistory = false): void {
+    if (walkman.isPlaying.value) walkman.stopPlayback()
+    dictationLaunch.value = { ...opts }
+    openDrawer('dictation', pushHistory)
+  }
+
+  function openWordbook(opts: WordbookLaunchOpts = {}, pushHistory = false): void {
+    wordbookLaunch.value = { ...opts }
+    openDrawer('wordbook', pushHistory)
+  }
+
+  function openOverview(pushHistory = true): void {
+    openDrawer('overview', pushHistory)
+  }
+
+  function goBackDrawer(): void {
+    if (drawerStack.value.length > 0) {
+      const prev = drawerStack.value[drawerStack.value.length - 1]
+      drawerStack.value = drawerStack.value.slice(0, -1)
+      activeDrawer.value = prev
+      return
+    }
+    activeDrawer.value = 'none'
+  }
+
+  function closeDrawer(): void {
+    drawerStack.value = []
+    activeDrawer.value = 'none'
+  }
+
+  function previewSettings(partial: Partial<Settings>): void {
+    if (!state.value) return
+    state.value.settings = { ...state.value.settings, ...partial }
+  }
+
+  async function saveSettings(partial: Partial<Settings>): Promise<void> {
+    if (!state.value) return
+    // Optimistically apply locally right away so rapid toggles never overwrite each other
+    const cur = state.value.settings
+    const nextSettings: Settings = {
+      ...cur,
+      ...partial,
+      walkman: partial.walkman ? { ...cur.walkman, ...partial.walkman } : cur.walkman,
+      dictation: partial.dictation ? { ...cur.dictation, ...partial.dictation } : cur.dictation
+    }
+    state.value.settings = nextSettings
+    const myGen = ++settingsSaveGen
+    // Send full merged nested objects when updated so main process doesn't get stale partial merges
+    const payload: Partial<Settings> = {
+      ...partial,
+      ...(partial.walkman ? { walkman: { ...nextSettings.walkman } } : {}),
+      ...(partial.dictation ? { dictation: { ...nextSettings.dictation } } : {})
+    }
+    const updated = await window.api.saveSettings(payload)
+    // Only commit returned state if no newer local update has happened in the meantime
+    if (state.value && myGen === settingsSaveGen) {
+      state.value.settings = updated
+    }
+  }
+
+  function updateWalkmanConfig(partial: Partial<WalkmanConfig>): void {
+    if (!state.value) return
+    const nextWalkman: WalkmanConfig = { ...state.value.settings.walkman, ...partial }
+    void saveSettings({ walkman: nextWalkman })
+    walkman.restartCurrentIfPlaying()
+  }
+
+  async function syncNow(): Promise<void> {
+    if (syncing.value) return
+    syncing.value = true
+    try {
+      const r = await window.api.syncPull()
+      if (state.value) {
+        if (r.plan?.ok && r.plan.plan) state.value.plan = r.plan.plan
+        if (r.dashboard) state.value.dashboard = r.dashboard
+        if (r.progress) state.value.progress = r.progress
+      }
+      if (r.plan?.ok) {
+        rebuildQueue(true)
+        showToast('同步成功，计划与进度已更新', 'success')
+      } else {
+        showToast(`同步失败：${r.plan?.error || '未登录或网络异常'}`, 'error')
+      }
+    } finally {
+      syncing.value = false
+    }
+  }
+
+  async function refreshDashboard(): Promise<void> {
+    if (!state.value?.session) return
+    const r = await window.api.getDashboard()
+    if (r.ok && r.data && state.value) {
+      state.value.dashboard = r.data
+    }
+  }
+
+  async function triggerSignIn(): Promise<SignInResult> {
+    signingIn.value = true
+    try {
+      const res = await window.api.signIn()
+      lastSignIn.value = res
+      if (res.ok) {
+        if (state.value?.dashboard) {
+          if (res.continuousDays != null) {
+            state.value.dashboard.sign_in.continuous_days = res.continuousDays
+          }
+          if (res.totalDays != null) {
+            state.value.dashboard.sign_in.total_days = res.totalDays
+          }
+          if (res.calendar) {
+            state.value.dashboard.calendar = res.calendar
+          }
+        }
+        showToast(res.message || '签到成功', 'success')
+      } else {
+        showToast(res.message || '签到失败', 'error')
+      }
+      return res
+    } finally {
+      signingIn.value = false
+    }
+  }
+
+  async function updateDailyGoal(count: number): Promise<boolean> {
+    const res = await window.api.updateDailyLearn(count)
+    if (res.ok && res.plan && state.value) {
+      state.value.plan = res.plan
+      rebuildQueue(false)
+      showToast(`每日新学已调整为 ${res.plan.mainbook_daily_learn} 词`, 'success')
+      return true
+    }
+    showToast(`调整失败：${res.error || '请稍后重试'}`, 'error')
+    return false
+  }
+
+  async function reportFinishDaily(): Promise<void> {
+    const res = await window.api.finishDailyPlan(learnedTodayCount.value)
+    if (res.ok) {
+      showToast('已上报完成今日学习计划 🎉', 'success')
+      await refreshDashboard()
+    } else {
+      showToast(res.error || '上报失败', 'error')
+    }
+  }
+
+  async function savePreferences(partial: Partial<StudyPreferences>): Promise<void> {
+    if (!state.value) return
+    const res = await window.api.savePreferences(partial)
+    state.value.preferences = res.preferences
+    if (res.synced) {
+      showToast('学习偏好已同步至云端', 'success')
+    } else if (res.ok) {
+      showToast('学习偏好已保存本地')
+    } else {
+      showToast(`云端同步失败：${res.error || '已保存在本地'}`, 'warning')
+    }
+  }
+
+  async function loadWordbooks(): Promise<void> {
+    if (booksLoading.value) return
+    booksLoading.value = true
+    try {
+      const res = await window.api.getWordbooks()
+      if (res.ok) {
+        remoteBooks.value = res.books
+      } else {
+        showToast(`获取词库目录失败：${res.error || ''}`, 'error')
+      }
+    } finally {
+      booksLoading.value = false
+    }
+  }
+
+  async function switchWordbook(book: RemoteWordBook): Promise<void> {
+    if (switchingBookId.value !== null) return
+    if (book.code === 'V3_NEW_WORD' || book.url === '*') {
+      showToast('生词本不支持按词书包切换', 'warning')
+      return
+    }
+    switchingBookId.value = book.id
+    showToast(`正在下载词书「${book.name}」…`)
+    try {
+      const res = await window.api.switchWordbook({
+        id: book.id,
+        code: book.code,
+        name: book.name,
+        version: book.version || 1
+      })
+      if (res.ok && res.state) {
+        state.value = res.state
+        extraDailyBonus.value = 0
+        rebuildQueue(false)
+        prefetchUpcoming(10)
+        showToast(`已切换词书：${book.name}（${res.state.words.length} 词）`, 'success')
+      } else {
+        showToast(`切换失败：${res.error || '请稍后重试'}`, 'error')
+      }
+    } finally {
+      switchingBookId.value = null
+    }
+  }
+
+  async function logout(): Promise<void> {
+    await window.api.logout()
+    if (state.value) {
+      state.value.session = null
+    }
+    showToast('已退出登录')
+  }
+
+  async function onLoginSuccess(session: NonNullable<AppState['session']>): Promise<void> {
+    if (!state.value) return
+    state.value.session = session
+    await syncNow()
+  }
+
+  // Keep main process informed when a drawer overlay is open so hover won't auto-collapse
+  watch(activeDrawer, (drawer) => {
+    window.api.settingsOpen(drawer !== 'none')
+  })
+
+  // Keep main process tray menu & duration tracking synced with global Walkman state
+  watch(
+    [() => walkman.active.value, () => walkman.isPlaying.value],
+    ([isActive, playing]) => {
+      window.api.walkmanState(isActive, playing)
+    },
+    { immediate: true }
+  )
+
+  // Load zpk detail lazily & build quiz / optional auto-pronounce when currentWord changes
+  watch(
+    () => currentWord.value?.id,
+    async (id) => {
+      if (!walkman.isPlaying.value) {
+        audio.stop()
+      }
+      if (id == null) return
+      prefetchUpcoming(6)
+      const detail = await ensureDetail(id)
+      // Rebuild quiz once detail loads if confuse distractors weren't loaded yet
+      if (mode.value === 'quiz' && currentWord.value?.id === id) {
+        if (
+          !quiz.value ||
+          quiz.value.forId !== id ||
+          (detail?.confuse?.length && !quiz.value.hasConfuse)
+        ) {
+          quiz.value = buildQuizFor(currentWord.value)
+        }
+      }
+      if (
+        !collapsed.value &&
+        activeDrawer.value === 'none' &&
+        !walkman.isPlaying.value &&
+        state.value?.settings.autoPronounce &&
+        currentWord.value?.id === id
+      ) {
+        void audio.playWord(currentWord.value, state.value.settings.accent)
+      }
+    },
+    { immediate: true }
+  )
+
+  watch(mode, (m) => {
+    if (!walkman.isPlaying.value) {
+      audio.stop()
+    }
+    if (m === 'quiz') ensureQuiz()
+  })
+
+  watch(tab, () => {
+    if (!walkman.isPlaying.value) {
+      audio.stop()
+    }
+  })
+
+  // Keyboard shortcuts (layered Esc + capsule Walkman controls + learning card shortcuts)
+  function handleKeydown(ev: KeyboardEvent): void {
+    if (collapsed.value) {
+      if (walkman.active.value) {
+        if (ev.code === 'Space') {
+          ev.preventDefault()
+          walkman.togglePlay()
+        } else if (ev.key === 'ArrowRight') {
+          ev.preventDefault()
+          walkman.step(1)
+        } else if (ev.key === 'ArrowLeft') {
+          ev.preventDefault()
+          walkman.step(-1)
+        }
+      }
+      return
+    }
+
+    if (ev.key === 'Escape') {
+      ev.preventDefault()
+      // 1. Give the topmost mounted component / sub-panel first chance to handle Esc
+      for (let i = escHandlers.length - 1; i >= 0; i--) {
+        if (escHandlers[i]()) return
+      }
+      // 2. Otherwise go back one drawer level (never auto-collapses the root LearningCard!)
+      if (activeDrawer.value !== 'none') {
+        goBackDrawer()
+      }
+      return
+    }
+    if (activeDrawer.value !== 'none') return
+    const tag = (ev.target as HTMLElement | null)?.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+
+    const w = currentWord.value
+    if (!w) return
+
+    if (ev.code === 'Space') {
+      ev.preventDefault()
+      if (mode.value === 'recall' && !revealed.value) {
+        revealed.value = true
+      } else {
+        void audio.playWord(w, state.value?.settings.accent || 'US')
+      }
+    } else if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4') {
+      const n = Number(ev.key) - 1
+      if (mode.value === 'quiz') {
+        void pickQuizOption(n)
+      } else {
+        const marks: WordMark[] = ['known', 'familiar', 'fuzzy', 'unknown']
+        void markWord(marks[n])
+      }
+    } else if (ev.key === 'ArrowRight' || ev.key === 'Enter') {
+      ev.preventDefault()
+      nextWord(false)
+    } else if (ev.key === 'ArrowLeft') {
+      ev.preventDefault()
+      prevWord()
+    } else if (ev.key.toLowerCase() === 's') {
+      void toggleFav()
+    }
+  }
+
+  let offInit: (() => void) | null = null
+  let offWordsUpdated: (() => void) | null = null
+  let offCollapsed: (() => void) | null = null
+  let offPause: (() => void) | null = null
+  let offWalkmanCmd: (() => void) | null = null
+
+  onMounted(async () => {
+    offInit = window.api.onInit((st) => {
+      state.value = st
+      if (typeof st.collapsed === 'boolean') {
+        collapsed.value = st.collapsed
+      }
+      rebuildQueue(true)
+      prefetchUpcoming(8)
+    })
+    offWordsUpdated = window.api.onWordsUpdated((patches) => {
+      applyWordPatches(patches)
+    })
+    offCollapsed = window.api.onCollapsed((v) => {
+      collapsed.value = v
+      if (v) {
+        activeDrawer.value = 'none'
+        if (state.value?.settings.passThrough) {
+          void window.api.wantMouse(false)
+        }
+      } else if (walkman.active.value) {
+        // Expanding from the Walkman floating capsule returns directly to Walkman without interrupting audio or reopening settings
+        walkmanLaunch.value = { ...walkmanLaunch.value, openSettings: false }
+        activeDrawer.value = 'walkman'
+      }
+    })
+    offPause = window.api.onPause((p) => {
+      paused.value = p
+    })
+    offWalkmanCmd = window.api.onWalkmanCmd((cmd) => {
+      if (cmd === 'toggle') walkman.togglePlay()
+      else if (cmd === 'next') walkman.step(1)
+    })
+
+    state.value = await window.api.getState()
+    if (typeof state.value.collapsed === 'boolean') {
+      collapsed.value = state.value.collapsed
+    }
+    rebuildQueue(false)
+
+    window.addEventListener('keydown', handleKeydown)
+
+    // Capsule word rotation interval (disabled whenever Walkman is active!)
+    rotateTimer = setInterval(() => {
+      if (
+        !state.value ||
+        !collapsed.value ||
+        paused.value ||
+        capsuleHovered.value ||
+        activeDrawer.value !== 'none' ||
+        walkman.active.value
+      ) {
+        return
+      }
+      const every = Math.max(2, Number(state.value.settings.interval) || 8) * 1000
+      if (Date.now() - lastRotateAt < every) return
+      lastRotateAt = Date.now()
+      if (queue.value.length > 0) {
+        idx.value = (idx.value + 1) % queue.value.length
+        revealed.value = false
+      }
+    }, 1000)
+
+    // Duration report every 5 minutes
+    durationTimer = setInterval(() => {
+      if (!state.value?.session) return
+      const now = Date.now()
+      if (now - sessionStart > 60000) {
+        void window.api.reportDuration(sessionStart, now).catch(() => {})
+        sessionStart = now
+      }
+    }, 300000)
+  })
+
+  onUnmounted(() => {
+    offInit?.()
+    offWordsUpdated?.()
+    offCollapsed?.()
+    offPause?.()
+    offWalkmanCmd?.()
+    window.removeEventListener('keydown', handleKeydown)
+    if (rotateTimer) clearInterval(rotateTimer)
+    if (durationTimer) clearInterval(durationTimer)
+    if (toastTimer) clearTimeout(toastTimer)
+    if (quizAdvanceTimer) clearTimeout(quizAdvanceTimer)
+  })
+
+  return {
+    state,
+    collapsed,
+    paused,
+    capsuleHovered,
+    mode,
+    tab,
+    queueScope,
+    activeDrawer,
+    drawerStack,
+    walkmanLaunch,
+    dictationLaunch,
+    wordbookLaunch,
+    queue,
+    idx,
+    revealed,
+    quiz,
+    dailyCompleted,
+    currentWord,
+    currentDetail,
+    totalWordsCount,
+    totalLearnedCount,
+    favCount,
+    dailyGoal,
+    dailyTarget,
+    learnedTodayCount,
+    dailyRemaining,
+    ensureDetail,
+    addExtraDaily,
+    toggleFavById,
+    syncing,
+    signingIn,
+    lastSignIn,
+    remoteBooks,
+    booksLoading,
+    switchingBookId,
+    toast,
+    audio,
+    walkman,
+    registerEscHandler,
+    isFav,
+    showToast,
+    setMode,
+    setQueueScope,
+    openDrawer,
+    openWalkman,
+    minimizeWalkmanToCapsule,
+    exitWalkman,
+    updateWalkmanConfig,
+    openDictation,
+    openWordbook,
+    openOverview,
+    goBackDrawer,
+    closeDrawer,
+    nextWord,
+    prevWord,
+    markWord,
+    pickQuizOption,
+    toggleFav,
+    previewSettings,
+    saveSettings,
+    syncNow,
+    refreshDashboard,
+    triggerSignIn,
+    updateDailyGoal,
+    reportFinishDaily,
+    savePreferences,
+    loadWordbooks,
+    switchWordbook,
+    logout,
+    onLoginSuccess
+  }
+}
