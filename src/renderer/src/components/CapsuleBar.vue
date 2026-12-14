@@ -6,6 +6,7 @@ import { WALKMAN_MODE_META, type WalkmanController } from '@renderer/composables
 
 const props = defineProps<{
   word: WordItem | null
+  loggedIn: boolean
   accent: AccentType
   learnedCount: number
   totalCount: number
@@ -79,6 +80,7 @@ function syncWidth(): void {
 watch(
   [
     () => isWalkman.value,
+    () => props.loggedIn,
     () => displayWord.value?.id,
     () => shortMeaning.value,
     () => phonetic.value,
@@ -256,8 +258,10 @@ onUnmounted(() => {
         <span v-if="phonetic" class="font-mono text-[11.5px]">/{{ phonetic }}/</span>
         <span class="text-[12.5px]">{{ shortMeaning }}</span>
       </template>
-      <span v-else class="text-xs">正在载入词库…</span>
-      <div class="flex items-center gap-1.5">
+      <span v-else class="text-xs">
+        {{ loggedIn ? '正在同步在学词书…' : 'Vocap · 点击登录同步词库' }}
+      </span>
+      <div v-if="totalCount > 0" class="flex items-center gap-1.5">
         <Star v-if="fav" class="h-3.5 w-3.5" />
         <span class="rounded-full px-2 py-0.5 font-mono text-[10.5px] tabular-nums">
           {{ learnedCount }}/{{ totalCount }}
@@ -420,9 +424,11 @@ onUnmounted(() => {
           {{ shortMeaning }}
         </span>
       </template>
-      <span v-else class="flex-1 text-xs text-muted-foreground">正在载入词库…</span>
+      <span v-else class="flex-1 text-xs text-muted-foreground">
+        {{ loggedIn ? '正在同步在学词书…' : 'Vocap · 点击登录同步词库' }}
+      </span>
 
-      <div class="flex items-center gap-1.5 shrink-0">
+      <div v-if="totalCount > 0" class="flex items-center gap-1.5 shrink-0">
         <Star v-if="fav" class="h-3.5 w-3.5 fill-primary text-primary shrink-0" />
         <span
           class="rounded-full bg-white/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-white/60"

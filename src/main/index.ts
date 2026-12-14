@@ -28,7 +28,7 @@ import type {
   WordMark
 } from '@shared/types'
 import { VocapAssets } from './assets'
-import { DEFAULT_SETTINGS, VocapStore } from './store'
+import { DEFAULT_PROGRESS, DEFAULT_SETTINGS, VocapStore } from './store'
 import { buildOverviewExport } from './overview-export'
 import { LexisClient } from './sync'
 
@@ -360,22 +360,97 @@ function isDownloadableBook(b: RemoteWordBook): boolean {
   return !!b.code && b.code !== 'V3_NEW_WORD' && b.url !== '*'
 }
 
-async function fetchCatalog(): Promise<RemoteWordBook[]> {
+async function fetchCatalogWithOrder(): Promise<{
+  books: RemoteWordBook[]
+  studiedCodes: string[]
+  customCodes: string[]
+}> {
   try {
     const c = createClient()
     const r = await c.wordbooks(!!store.session)
     if (r.rc === 200 && r.books.length) {
       cachedCatalog = r.books
+      return {
+        books: r.books,
+        studiedCodes: r.studiedCodes || [],
+        customCodes: r.customCodes || []
+      }
     }
   } catch {
     // ignore transient catalog fetch errors
   }
-  return cachedCatalog
+  return { books: cachedCatalog, studiedCodes: [], customCodes: [] }
+}
+
+async function fetchAllProcessDiff(): Promise<{
+  diff: Array<Record<string, unknown>>
+  syncTime?: string
+  latestBookId: number
+}> {
+  if (!store.session) return { diff: [], latestBookId: 0 }
+  try {
+    const c = createClient()
+    const r = await c.pullProcess('')
+    if (r.rc !== 200 || !Array.isArray(r.body?.diff)) {
+      return { diff: [], latestBookId: 0 }
+    }
+    let bestTime = 0
+    let bestBookId = 0
+    for (const d of r.body.diff) {
+      const bi = Number(d.bi)
+      if (!Number.isFinite(bi) || bi <= 0) continue
+      const ts = parseServerTime(d.ut, d.lt)
+      if (ts >= bestTime) {
+        bestTime = ts
+        bestBookId = bi
+      }
+    }
+    return {
+      diff: r.body.diff,
+      syncTime: typeof r.body.sync_time === 'string' ? r.body.sync_time : undefined,
+      latestBookId: bestBookId
+    }
+  } catch {
+    return { diff: [], latestBookId: 0 }
+  }
+}
+
+function applyLearnedDiff(diff: Array<Record<string, unknown>>, syncTime?: string): number {
+  const bookId = String(store.progress.bookId || '')
+  let applied = 0
+  for (const d of diff) {
+    const st = Number(d.st)
+    const wi = d.wi
+    const bi = d.bi
+    if (st >= 3 && wi && (!bi || !bookId || String(bi) === bookId)) {
+      const key = String(wi)
+      const serverAt = parseServerTime(d.ut, d.lt)
+      const rd = typeof d.rd === 'string' ? d.rd : undefined
+      const prev = store.progress.learned[key]
+      if (!prev || prev.mark === 'server') {
+        store.progress.learned[key] = { at: serverAt, mark: 'server', rd, st }
+      } else {
+        store.progress.learned[key] = {
+          ...prev,
+          at: Math.max(prev.at, serverAt),
+          rd: rd ?? prev.rd,
+          st
+        }
+      }
+      applied += 1
+    }
+  }
+  if (syncTime) {
+    store.progress.lastSync = syncTime
+  }
+  store.saveProgress()
+  return applied
 }
 
 async function switchToWordbook(
   meta: { id: number; code: string; name: string; version?: number },
-  syncCloud = true
+  syncCloud = true,
+  preloadedProcess?: { diff: Array<Record<string, unknown>>; syncTime?: string }
 ): Promise<{ ok: boolean; error?: string; state?: AppState }> {
   if (!meta.code || meta.code === 'V3_NEW_WORD') {
     return { ok: false, error: '生词本不支持按词书包切换' }
@@ -395,8 +470,8 @@ async function switchToWordbook(
   store.progress.bookVersion = meta.version || 1
   store.saveProgress()
 
-  if (syncCloud && store.session) {
-    if (store.settings.cloudWriteSync) {
+  if (store.session) {
+    if (syncCloud && store.settings.cloudWriteSync) {
       try {
         const c = createClient()
         await c.addUserWordbook(meta.code, meta.version || 1)
@@ -404,7 +479,12 @@ async function switchToWordbook(
         // non-fatal
       }
     }
-    await pullPlan()
+    if (preloadedProcess && preloadedProcess.diff.length > 0) {
+      applyLearnedDiff(preloadedProcess.diff, preloadedProcess.syncTime)
+      await pullPlan(true)
+    } else {
+      await pullPlan(false)
+    }
   }
 
   prefetchActiveQueue(16)
@@ -413,38 +493,57 @@ async function switchToWordbook(
   return { ok: true, state: st }
 }
 
-async function bootstrapInitialBook(preferCloudPlan = false): Promise<void> {
+async function syncAccountActiveBook(forceRedetect = false): Promise<void> {
+  if (!store.session) return
   if (bootstrapPromise) return bootstrapPromise
   bootstrapPromise = (async () => {
     try {
-      const books = await fetchCatalog()
+      const [{ books, studiedCodes, customCodes }, proc] = await Promise.all([
+        fetchCatalogWithOrder(),
+        fetchAllProcessDiff()
+      ])
       const downloadable = books.filter(isDownloadableBook)
       if (!downloadable.length) return
 
-      const desiredId =
-        (preferCloudPlan ? store.plan?.mainbook_id : 0) ||
-        store.progress.bookId ||
-        store.plan?.mainbook_id ||
-        0
-      const desiredCode = store.progress.bookCode || ''
+      const byCode = new Map<string, RemoteWordBook>()
+      for (const b of downloadable) byCode.set(b.code, b)
+
+      const firstFromCodes = (codes: string[]): RemoteWordBook | undefined => {
+        for (const code of codes) {
+          const hit = byCode.get(code)
+          if (hit) return hit
+        }
+        return undefined
+      }
+
+      const localId = !forceRedetect ? store.progress.bookId : 0
+      const localCode = !forceRedetect ? store.progress.bookCode : ''
 
       const picked =
-        (desiredId ? downloadable.find((b) => b.id === desiredId) : undefined) ||
-        (desiredCode ? downloadable.find((b) => b.code === desiredCode) : undefined) ||
-        downloadable.find((b) => b.myTags?.includes('学过')) ||
-        downloadable.find((b) => b.code === 'XGNYY1') ||
-        downloadable.find((b) => b.count > 0 && b.count <= 1500) ||
-        downloadable[0]
+        (localId ? downloadable.find((b) => b.id === localId) : undefined) ||
+        (localCode ? byCode.get(localCode) : undefined) ||
+        (proc.latestBookId ? downloadable.find((b) => b.id === proc.latestBookId) : undefined) ||
+        firstFromCodes(studiedCodes) ||
+        firstFromCodes(customCodes)
 
       if (!picked) return
+
       const alreadySame =
         assets.hasLoadedBook() &&
         assets.getBookMeta().book === picked.code &&
-        (!picked.id || assets.getBookMeta().bookId === picked.id)
+        assets.getBookMeta().bookId === picked.id
       if (alreadySame) {
+        if (proc.diff.length > 0) {
+          applyLearnedDiff(proc.diff, proc.syncTime)
+          await pullPlan(true)
+        } else {
+          await pullPlan(false)
+        }
         prefetchActiveQueue(16)
+        send('init', buildState())
         return
       }
+
       await switchToWordbook(
         {
           id: picked.id,
@@ -452,7 +551,8 @@ async function bootstrapInitialBook(preferCloudPlan = false): Promise<void> {
           name: picked.name,
           version: picked.version || 1
         },
-        false
+        false,
+        proc
       )
     } finally {
       bootstrapPromise = null
@@ -470,32 +570,10 @@ async function pullLearned(): Promise<{ ok: boolean; count?: number }> {
     if (r.rc !== 200 || !r.body || !Array.isArray(r.body.diff)) {
       return { ok: false }
     }
-    const bookId = String(store.progress.bookId || '')
-    for (const d of r.body.diff) {
-      const st = Number(d.st)
-      const wi = d.wi
-      const bi = d.bi
-      if (st >= 3 && wi && (!bi || !bookId || String(bi) === bookId)) {
-        const key = String(wi)
-        const serverAt = parseServerTime(d.ut, d.lt)
-        const rd = typeof d.rd === 'string' ? d.rd : undefined
-        const prev = store.progress.learned[key]
-        if (!prev || prev.mark === 'server') {
-          store.progress.learned[key] = { at: serverAt, mark: 'server', rd, st }
-        } else {
-          store.progress.learned[key] = {
-            ...prev,
-            at: Math.max(prev.at, serverAt),
-            rd: rd ?? prev.rd,
-            st
-          }
-        }
-      }
-    }
-    if (r.body.sync_time) {
-      store.progress.lastSync = r.body.sync_time
-    }
-    store.saveProgress()
+    applyLearnedDiff(
+      r.body.diff,
+      typeof r.body.sync_time === 'string' ? r.body.sync_time : undefined
+    )
     return { ok: true, count: r.body.diff.length }
   } catch {
     return { ok: false }
@@ -571,18 +649,23 @@ interface OverviewExportResult {
   error?: string
 }
 
-async function pullPlan(): Promise<{ ok: boolean; plan?: AppState['plan']; error?: string }> {
+async function pullPlan(
+  skipLearned = false
+): Promise<{ ok: boolean; plan?: AppState['plan']; error?: string }> {
   if (!store.session) return { ok: false, error: '未登录' }
+  const targetBookId = store.progress.bookId || store.plan?.mainbook_id || 0
+  if (!targetBookId) return { ok: false, error: '尚未选择词书' }
   try {
     const c = createClient()
-    const targetBookId = store.progress.bookId || store.plan?.mainbook_id || 528
     const r = await c.studyPlan(targetBookId)
     if (r.rc !== 200 || !r.plan) {
       return { ok: false, error: r.err?.user_msg || `rc ${r.rc}` }
     }
     store.plan = r.plan
     store.savePlan()
-    await pullLearned()
+    if (!skipLearned) {
+      await pullLearned()
+    }
     return { ok: true, plan: r.plan }
   } catch (err) {
     return { ok: false, error: String(err) }
@@ -818,17 +901,16 @@ function createWindow(): void {
     send('init', buildState())
     send('collapsed', collapsed)
     if (store.session) {
-      Promise.allSettled([pullPlan(), pullDashboard()]).then(async () => {
-        if (!assets.hasLoadedBook()) {
-          await bootstrapInitialBook(true)
-        } else {
+      Promise.allSettled([
+        assets.hasLoadedBook() ? pullPlan() : syncAccountActiveBook(true),
+        pullDashboard()
+      ]).then(() => {
+        if (assets.hasLoadedBook()) {
           prefetchActiveQueue(16)
         }
         send('init', buildState())
       })
-    } else if (!assets.hasLoadedBook()) {
-      void bootstrapInitialBook(false)
-    } else {
+    } else if (assets.hasLoadedBook()) {
       prefetchActiveQueue(16)
     }
     if (store.settings.passThrough) {
@@ -1218,19 +1300,34 @@ function registerIpc(): void {
     }
     store.saveSession()
     overviewCache = null
-    await Promise.allSettled([pullPlan(), pullDashboard()])
-    await bootstrapInitialBook(true)
+    await Promise.allSettled([syncAccountActiveBook(true), pullDashboard()])
     return { ok: true, session: store.getPublicSession() }
   })
 
   ipcMain.handle('logout', () => {
     store.session = null
+    store.plan = null
+    store.dashboard = null
+    store.progress = {
+      ...DEFAULT_PROGRESS,
+      marks: {},
+      learned: {},
+      favs: {}
+    }
     overviewCache = null
+    assets.clearActiveBook()
     store.saveSession()
+    store.savePlan()
+    store.saveDashboard()
+    store.saveProgress()
+    send('init', buildState())
     return true
   })
 
   ipcMain.handle('sync-pull', async () => {
+    if (store.session && !assets.hasLoadedBook()) {
+      await syncAccountActiveBook(true)
+    }
     const p = await pullPlan()
     const dash = await pullDashboard()
     let stats: Record<string, unknown> | null = null
@@ -1341,8 +1438,8 @@ function registerIpc(): void {
 
   ipcMain.handle('update-daily-learn', async (_e, dailyLearn: number) => {
     const val = Math.max(5, Math.min(200, Math.round(dailyLearn)))
-    const bookId = store.plan?.mainbook_id || store.progress.bookId || 528
-    if (!store.session || !store.settings.cloudWriteSync) {
+    const bookId = store.plan?.mainbook_id || store.progress.bookId || 0
+    if (!store.session || !store.settings.cloudWriteSync || !bookId) {
       store.plan = {
         mainbook_type: 0,
         mainbook_id: bookId,
@@ -1396,7 +1493,8 @@ function registerIpc(): void {
       const date = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
       const finishTime = fmtDateTime(now, false)
       const daily = store.plan?.mainbook_daily_learn || 10
-      const bookId = store.plan?.mainbook_id || store.progress.bookId || 528
+      const bookId = store.plan?.mainbook_id || store.progress.bookId || 0
+      if (!bookId) return { ok: false, error: '尚未选择词书' }
       const r = await c.finishDailyPlan({
         date,
         finish_time: finishTime,

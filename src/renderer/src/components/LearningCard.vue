@@ -35,6 +35,7 @@ import QuizPanel from './QuizPanel.vue'
 const props = defineProps<{
   word: WordItem | null
   detail: WordDetail | null
+  loggedIn: boolean
   book: BookMeta
   mode: StudyMode
   tab: DetailTab
@@ -153,6 +154,7 @@ const { onHeaderMouseDown } = useWindowDrag()
             </Badge>
           </button>
           <button
+            v-if="totalCount > 0"
             type="button"
             class="rounded-md border px-1.5 py-0.5 font-mono text-[10px] tabular-nums transition-colors cursor-pointer shrink-0"
             :class="
@@ -276,7 +278,7 @@ const { onHeaderMouseDown } = useWindowDrag()
 
     <!-- Daily plan completed banner -->
     <div
-      v-if="dailyCompleted && queueScope === 'daily'"
+      v-if="word && dailyCompleted && queueScope === 'daily'"
       class="mx-4 mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1.5"
     >
       <span class="flex items-center gap-1.5 text-[11px] font-medium text-emerald-200 truncate">
@@ -305,7 +307,7 @@ const { onHeaderMouseDown } = useWindowDrag()
     </div>
 
     <!-- Mode Switcher (shadcn-vue Tabs) -->
-    <div class="px-4 pt-1">
+    <div v-if="word" class="px-4 pt-1">
       <Tabs
         :model-value="mode"
         @update:model-value="(val) => emit('update:mode', val as StudyMode)"
@@ -339,20 +341,44 @@ const { onHeaderMouseDown } = useWindowDrag()
     />
     <div
       v-else
-      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center"
+      data-state="empty-book"
+      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
     >
-      <p class="text-sm font-medium text-foreground">正在拉取词书数据…</p>
-      <p class="text-xs leading-relaxed text-muted-foreground">
-        首次启动将自动从云端获取词书并缓存在本机，也可以打开「我的学习」自由切换词书或登录同步。
-      </p>
-      <div class="mt-1 flex items-center gap-2">
-        <Button variant="soft" size="sm" @click="emit('openDashboard')">选择词书</Button>
-        <Button variant="outline" size="sm" @click="emit('openSettings')">登录账号</Button>
+      <div
+        class="flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-primary/15 text-primary"
+      >
+        <BookOpen class="h-5 w-5" />
       </div>
+      <template v-if="!loggedIn">
+        <p class="text-sm font-semibold text-foreground">登录同步你的在学词书</p>
+        <p class="text-xs leading-relaxed text-muted-foreground">
+          Vocap 不内置任何词库素材。登录你的账号后，将自动识别并同步当前正在学习的词书、计划与进度。
+        </p>
+        <div class="mt-1 flex items-center gap-2">
+          <Button
+            variant="default"
+            size="sm"
+            data-act="welcome-login"
+            @click="emit('openSettings')"
+          >
+            登录账号
+          </Button>
+          <Button variant="outline" size="sm" @click="emit('openDashboard')">浏览在线词库</Button>
+        </div>
+      </template>
+      <template v-else>
+        <p class="text-sm font-semibold text-foreground">尚未加载词书</p>
+        <p class="text-xs leading-relaxed text-muted-foreground">
+          正在为你同步账号在学词书；若为全新账号，可前往「在线词库」选择一本开始学习。
+        </p>
+        <div class="mt-1 flex items-center gap-2">
+          <Button variant="soft" size="sm" @click="emit('openDashboard')">选择词书</Button>
+        </div>
+      </template>
     </div>
 
     <!-- Footer Mark Bar -->
-    <div class="border-t border-white/[0.08] bg-black/20 px-3.5 py-2.5">
+    <div v-if="word" class="border-t border-white/[0.08] bg-black/20 px-3.5 py-2.5">
       <div class="grid grid-cols-5 gap-1.5">
         <Button
           variant="outline"

@@ -206,6 +206,19 @@ export class VocapAssets {
     return this.activeBook.words.length > 0
   }
 
+  clearActiveBook(): void {
+    this.activeBook = {
+      meta: { book: '', name: '未选择词书', bookId: 0, count: 0 },
+      words: [],
+      chapters: [],
+      hasNativeChapters: false,
+      mainWordMap: {}
+    }
+    this.wordById.clear()
+    this.prefetchQueue = []
+    this.prefetchQueuedSet.clear()
+  }
+
   getBookMeta(): BookMeta {
     return this.activeBook.meta
   }

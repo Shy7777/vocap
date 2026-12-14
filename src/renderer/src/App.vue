@@ -44,6 +44,7 @@ function openFavQueueFromMyContent(): void {
     <CapsuleBar
       v-if="app.collapsed.value"
       :word="app.currentWord.value"
+      :logged-in="!!app.state.value.session"
       :accent="app.state.value.settings.accent"
       :learned-count="app.totalLearnedCount.value"
       :total-count="app.totalWordsCount.value"
@@ -58,6 +59,7 @@ function openFavQueueFromMyContent(): void {
         v-show="app.activeDrawer.value === 'none'"
         :word="app.currentWord.value"
         :detail="app.currentDetail.value"
+        :logged-in="!!app.state.value.session"
         :book="app.state.value.book"
         :mode="app.mode.value"
         :tab="app.tab.value"

@@ -273,7 +273,7 @@ export function useLexisApp() {
       if (remaining > 0 && unlearned.length > 0) {
         nextIds = unlearned.slice(0, remaining).map((w) => w.id)
       } else {
-        dailyCompleted.value = true
+        dailyCompleted.value = words.length > 0
         // When today's goal is already complete, review learned words (most recent first) instead of silently looping new batches
         const learnedWords = words
           .filter((w) => !!learned[String(w.id)])
@@ -754,16 +754,26 @@ export function useLexisApp() {
 
   async function logout(): Promise<void> {
     await window.api.logout()
-    if (state.value) {
-      state.value.session = null
-    }
+    state.value = await window.api.getState()
+    extraDailyBonus.value = 0
+    rebuildQueue(false)
     showToast('已退出登录')
   }
 
   async function onLoginSuccess(session: NonNullable<AppState['session']>): Promise<void> {
     if (!state.value) return
     state.value.session = session
-    await syncNow()
+    const fresh = await window.api.getState()
+    state.value = fresh
+    extraDailyBonus.value = 0
+    rebuildQueue(false)
+    prefetchUpcoming(10)
+    if (fresh.book?.name && fresh.words.length > 0) {
+      closeDrawer()
+      showToast(`已同步在学词书：${fresh.book.name}（${fresh.words.length} 词）`, 'success')
+    } else {
+      await syncNow()
+    }
   }
 
   // Keep main process informed when a drawer overlay is open so hover won't auto-collapse

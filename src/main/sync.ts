@@ -586,6 +586,8 @@ export class LexisClient {
   async wordbooks(isLoggedIn: boolean): Promise<{
     rc: number
     books: RemoteWordBook[]
+    studiedCodes?: string[]
+    customCodes?: string[]
     err?: V3Response['error_body']
   }> {
     if (isLoggedIn) {
@@ -602,11 +604,15 @@ export class LexisClient {
         books?: RemoteWordBook[]
       }>(r)
       const tagMap = new Map<string, string[]>()
+      let studiedCodes: string[] = []
+      let customCodes: string[] = []
       for (const l2 of body.my_tab?.lvl2Tags || []) {
         const tagName = l2.name || ''
         if (!tagName) continue
-        for (const code of l2.codeList || []) {
-          const key = String(code)
+        const codes = (l2.codeList || []).map((c) => String(c))
+        if (tagName === '学过') studiedCodes = codes
+        if (tagName === '自制') customCodes = codes
+        for (const key of codes) {
           const existing = tagMap.get(key) || []
           if (!existing.includes(tagName)) existing.push(tagName)
           tagMap.set(key, existing)
@@ -642,7 +648,7 @@ export class LexisClient {
         }
         return score(b) - score(a)
       })
-      return { rc: r.result_code, books, err: r.error_body }
+      return { rc: r.result_code, books, studiedCodes, customCodes, err: r.error_body }
     }
     const r = await this.call('3/bb/wordbooks/for-guest', {}, 'GET')
     const body = this.decode<{
