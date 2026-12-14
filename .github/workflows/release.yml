@@ -37,9 +37,9 @@ jobs:
   build:
     name: Build (${{ matrix.label }})
     needs: check
-    fail-fast: false
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - label: macOS arm64 & x64
@@ -124,7 +124,8 @@ jobs:
         working-directory: release-assets
         run: |
           ls -lh
-          sha256sum * > SHA256SUMS.txt
+          sha256sum * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt ./SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
