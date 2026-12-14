@@ -37,10 +37,24 @@ function openFavQueueFromMyContent(): void {
   app.closeDrawer()
   app.setQueueScope('favs')
 }
+
+function onAppContextMenu(ev: MouseEvent): void {
+  const target = ev.target as HTMLElement | null
+  if (target?.closest('input, textarea, [contenteditable="true"]')) return
+  const sel = window.getSelection()?.toString().trim()
+  if (sel) return
+  ev.preventDefault()
+  void window.api.showContextMenu()
+}
 </script>
 
 <template>
-  <div v-if="app.state.value" :style="rootStyle" class="relative h-full w-full bg-transparent">
+  <div
+    v-if="app.state.value"
+    :style="rootStyle"
+    class="relative h-full w-full bg-transparent"
+    @contextmenu="onAppContextMenu"
+  >
     <CapsuleBar
       v-if="app.collapsed.value"
       :word="app.currentWord.value"
@@ -260,6 +274,7 @@ function openFavQueueFromMyContent(): void {
         :learned-count="app.totalLearnedCount.value"
         :total-count="app.totalWordsCount.value"
         :syncing="app.syncing.value"
+        :app-version="app.state.value.appVersion"
         @close="app.closeDrawer"
         @preview-settings="app.previewSettings"
         @save-settings="app.saveSettings"

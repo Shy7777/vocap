@@ -32,10 +32,19 @@ import { DEFAULT_PROGRESS, DEFAULT_SETTINGS, VocapStore } from './store'
 import { buildOverviewExport } from './overview-export'
 import { LexisClient } from './sync'
 
-// Keep userData path consistent across OS platforms
-app.setName('vocap')
+// Keep userData path consistent ('vocap') across platforms while displaying 'Vocap' in OS menus, Dock, and Force Quit
+const hasCustomUserData = process.argv.some((a) => a.startsWith('--user-data-dir'))
+if (!hasCustomUserData) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'vocap'))
+}
+app.setName('Vocap')
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('enable-transparent-visuals')
+}
+
+const gotSingleInstanceLock = process.env.SNAP ? true : app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  app.quit()
 }
 
 const CAPSULE_MIN_W = 210
@@ -172,7 +181,8 @@ function buildState(): AppState {
     words: assets.getWords(),
     chapters: assets.getChapters(),
     cache: assets.getCacheStats(),
-    collapsed
+    collapsed,
+    appVersion: app.getVersion()
   }
 }
 
@@ -317,6 +327,7 @@ function applySideEffects(syncLoginItem = false): void {
   if (collapsed) {
     setIgnoreMouse(!!store.settings.passThrough)
   }
+  syncDockVisibility()
   updateTrayMenu()
 }
 
@@ -830,13 +841,64 @@ async function doSignIn(): Promise<SignInResult> {
   }
 }
 
-// ---------------- Window & Tray ----------------
+// ---------------- Window, Dock, Menu & Tray ----------------
+function quitAppCleanly(): void {
+  isQuitting = true
+  app.quit()
+}
+
+function resetWindowPosition(): void {
+  customAnchor = null
+  if (win && !win.isDestroyed()) {
+    win.setBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
+  }
+}
+
+function showAndFocusApp(expand = false): void {
+  if (!win || win.isDestroyed()) return
+  hideByBoss = false
+  setIgnoreMouse(false)
+  if (!win.isVisible()) {
+    win.show()
+  }
+  keepTopmost()
+  if (expand && collapsed) {
+    setCollapsed(false)
+  } else {
+    win.focus()
+  }
+  updateTrayMenu()
+}
+
+function openSettingsView(): void {
+  showAndFocusApp(true)
+  send('open-settings', undefined)
+}
+
+function loadAppIcon(): Electron.NativeImage {
+  const candidates = [
+    app.isPackaged
+      ? path.join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'icon.png')
+      : path.join(app.getAppPath(), 'resources', 'icon.png'),
+    path.join(app.getAppPath(), 'resources', 'icon.png')
+  ]
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      return nativeImage.createFromPath(p)
+    }
+  }
+  return nativeImage.createEmpty()
+}
+
 function keepTopmost(): void {
   if (!win || win.isDestroyed()) return
   if (process.platform === 'darwin') {
     win.setAlwaysOnTop(true, 'screen-saver', 1)
     if (win.setVisibleOnAllWorkspaces) {
-      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+      win.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true
+      })
     }
   } else if (process.platform === 'win32') {
     win.setAlwaysOnTop(true, 'pop-up-menu')
@@ -847,8 +909,10 @@ function keepTopmost(): void {
 
 function createWindow(): void {
   const bounds = targetBounds(collapsed ? collapsedSize() : EXPANDED)
+  const appIcon = loadAppIcon()
   win = new BrowserWindow({
     ...bounds,
+    ...(appIcon.isEmpty() ? {} : { icon: appIcon }),
     show: false,
     frame: false,
     transparent: true,
@@ -857,7 +921,7 @@ function createWindow(): void {
     resizable: true,
     movable: true,
     alwaysOnTop: true,
-    skipTaskbar: true,
+    skipTaskbar: process.platform !== 'darwin',
     fullscreenable: false,
     maximizable: false,
     minimizable: false,
@@ -873,6 +937,20 @@ function createWindow(): void {
   win.setHasShadow(false)
   keepTopmost()
   win.showInactive()
+
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    const mod = process.platform === 'darwin' ? input.meta : input.control
+    if (!mod || input.alt || input.shift) return
+    const key = input.key.toLowerCase()
+    if (key === 'q') {
+      event.preventDefault()
+      quitAppCleanly()
+    } else if (key === ',') {
+      event.preventDefault()
+      openSettingsView()
+    }
+  })
 
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -984,18 +1062,22 @@ function createTrayIcon(): Electron.NativeImage {
   return nativeImage.createEmpty()
 }
 
-function updateTrayMenu(): void {
-  if (!tray) return
+function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstructorOptions[] {
+  const isMac = process.platform === 'darwin'
   const items: Electron.MenuItemConstructorOptions[] = [
     {
       label: win && win.isVisible() ? '隐藏浮窗' : '显示浮窗',
+      accelerator: isMac ? 'Command+Shift+B' : 'Control+Shift+B',
       click: () => toggleVisible()
     },
     {
       label: collapsed ? (walkmanActive ? '展开随身听' : '展开学习卡') : '收起为胶囊',
       click: () => {
-        if (collapsed) setIgnoreMouse(false)
-        setCollapsed(!collapsed)
+        if (collapsed) {
+          showAndFocusApp(true)
+        } else {
+          setCollapsed(true)
+        }
       }
     },
     ...(walkmanActive
@@ -1011,13 +1093,14 @@ function updateTrayMenu(): void {
         ]
       : []),
     {
+      label: '偏好与设置…',
+      accelerator: isMac ? 'Command+,' : 'Control+,',
+      click: () => openSettingsView()
+    },
+    {
       label: '重置到右下角',
-      click: () => {
-        customAnchor = null
-        if (win && !win.isDestroyed()) {
-          win.setBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
-        }
-      }
+      accelerator: isMac ? 'Command+Shift+L' : 'Control+Shift+L',
+      click: () => resetWindowPosition()
     },
     { type: 'separator' },
     {
@@ -1054,16 +1137,98 @@ function updateTrayMenu(): void {
       click: () => {
         Promise.allSettled([pullPlan(), pullDashboard()]).then(() => send('init', buildState()))
       }
-    },
-    {
-      label: '退出 Vocap',
-      click: () => {
-        isQuitting = true
-        app.quit()
-      }
     }
   ]
-  tray.setContextMenu(Menu.buildFromTemplate(items))
+
+  if (includeQuit) {
+    items.push({
+      label: '退出 Vocap',
+      accelerator: isMac ? 'Command+Q' : 'Control+Q',
+      click: () => quitAppCleanly()
+    })
+  }
+  return items
+}
+
+function updateDockMenu(): void {
+  if (process.platform !== 'darwin' || !app.dock) return
+  if (store.settings.showInDock === false) return
+  app.dock.setMenu(Menu.buildFromTemplate(buildQuickMenuTemplate(false)))
+}
+
+function syncDockVisibility(): void {
+  if (process.platform !== 'darwin' || !app.dock) return
+  if (store.settings.showInDock !== false) {
+    void app.dock.show()
+    if (!app.isPackaged) {
+      const icon = loadAppIcon()
+      if (!icon.isEmpty()) app.dock.setIcon(icon)
+    }
+    updateDockMenu()
+  } else {
+    app.dock.hide()
+  }
+}
+
+function setupApplicationMenu(): void {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null)
+    return
+  }
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: app.getName(),
+      submenu: [
+        { label: '关于 Vocap', role: 'about' },
+        { type: 'separator' },
+        {
+          label: '偏好与设置…',
+          accelerator: 'Command+,',
+          click: () => openSettingsView()
+        },
+        {
+          label: '显示 / 隐藏浮窗',
+          accelerator: 'Command+Shift+B',
+          click: () => toggleVisible()
+        },
+        {
+          label: '重置到右下角',
+          accelerator: 'Command+Shift+L',
+          click: () => resetWindowPosition()
+        },
+        { type: 'separator' },
+        { label: '隐藏 Vocap', role: 'hide' },
+        { label: '隐藏其他', role: 'hideOthers' },
+        { label: '全部显示', role: 'unhide' },
+        { type: 'separator' },
+        {
+          label: '退出 Vocap',
+          accelerator: 'Command+Q',
+          click: () => quitAppCleanly()
+        }
+      ]
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { label: '撤销', role: 'undo' },
+        { label: '重做', role: 'redo' },
+        { type: 'separator' },
+        { label: '剪切', role: 'cut' },
+        { label: '复制', role: 'copy' },
+        { label: '粘贴', role: 'paste' },
+        { label: '全选', role: 'selectAll' }
+      ]
+    }
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+function updateTrayMenu(): void {
+  if (tray) {
+    tray.setContextMenu(Menu.buildFromTemplate(buildQuickMenuTemplate(true)))
+  }
+  updateDockMenu()
 }
 
 function createTray(): void {
@@ -1381,14 +1546,21 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('reset-position', () => {
-    customAnchor = null
-    if (win && !win.isDestroyed()) {
-      win.setBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
-    }
+    resetWindowPosition()
   })
 
   ipcMain.handle('toggle-boss', () => {
     toggleVisible()
+  })
+
+  ipcMain.handle('quit-app', () => {
+    quitAppCleanly()
+  })
+
+  ipcMain.handle('show-context-menu', () => {
+    if (!win || win.isDestroyed()) return
+    const menu = Menu.buildFromTemplate(buildQuickMenuTemplate(true))
+    menu.popup({ window: win })
   })
 
   ipcMain.handle('open-external', (_e, url: string) => shell.openExternal(url))
@@ -1565,10 +1737,24 @@ function registerIpc(): void {
 }
 
 // ---------------- App Lifecycle ----------------
-app.whenReady().then(() => {
-  if (process.platform === 'darwin') {
-    app.dock?.hide()
+app.on('second-instance', () => {
+  showAndFocusApp(true)
+})
+
+app.on('activate', () => {
+  if (!win || win.isDestroyed()) {
+    createWindow()
+  } else {
+    showAndFocusApp(true)
   }
+})
+
+app.on('before-quit', () => {
+  isQuitting = true
+})
+
+app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return
   store.load()
   assets = new VocapAssets((patches) => {
     send('words-updated', patches)
@@ -1578,15 +1764,13 @@ app.whenReady().then(() => {
   }
   registerCdnHeaderStrip()
   registerIpc()
+  setupApplicationMenu()
   createWindow()
   createTray()
   applySideEffects()
 
   globalShortcut.register('CommandOrControl+Shift+L', () => {
-    customAnchor = null
-    if (win && !win.isDestroyed()) {
-      win.setBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
-    }
+    resetWindowPosition()
   })
 
   // Active study timer: only counts while expanded and visible

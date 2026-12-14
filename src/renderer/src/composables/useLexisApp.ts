@@ -905,6 +905,7 @@ export function useLexisApp() {
   let offCollapsed: (() => void) | null = null
   let offPause: (() => void) | null = null
   let offWalkmanCmd: (() => void) | null = null
+  let offOpenSettings: (() => void) | null = null
 
   onMounted(async () => {
     offInit = window.api.onInit((st) => {
@@ -937,6 +938,9 @@ export function useLexisApp() {
     offWalkmanCmd = window.api.onWalkmanCmd((cmd) => {
       if (cmd === 'toggle') walkman.togglePlay()
       else if (cmd === 'next') walkman.step(1)
+    })
+    offOpenSettings = window.api.onOpenSettings(() => {
+      openDrawer('settings')
     })
 
     state.value = await window.api.getState()
@@ -985,6 +989,7 @@ export function useLexisApp() {
     offCollapsed?.()
     offPause?.()
     offWalkmanCmd?.()
+    offOpenSettings?.()
     window.removeEventListener('keydown', handleKeydown)
     if (rotateTimer) clearInterval(rotateTimer)
     if (durationTimer) clearInterval(durationTimer)

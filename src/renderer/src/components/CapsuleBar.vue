@@ -275,7 +275,11 @@ onUnmounted(() => {
     class="lexis-capsule-surface fixed inset-x-0 bottom-0 flex h-[46px] items-center gap-2.5 rounded-[23px] px-3.5 cursor-grab active:cursor-grabbing overflow-hidden transition-colors"
     :class="isWalkman ? 'border-primary/35 hover:border-primary/55' : 'hover:border-white/25'"
     style="-webkit-app-region: no-drag"
-    :title="isWalkman ? '点击展开随身听 · 按住拖动位置' : '点击展开学习卡 · 按住拖动位置'"
+    :title="
+      isWalkman
+        ? '点击展开随身听 · 右键菜单 · 按住拖动位置'
+        : '点击展开学习卡 · 右键菜单 · 按住拖动位置'
+    "
     :data-capsule-mode="isWalkman ? 'walkman' : 'study'"
     @mouseenter="emit('hoverChange', true)"
     @mouseleave="emit('hoverChange', false)"

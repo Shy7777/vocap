@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <!-- Soft Apple HIG icon elevation shadow -->
+    <filter id="appShadow" x="40" y="56" width="944" height="944" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="20" stdDeviation="22" flood-color="#000000" flood-opacity="0.42" />
+    </filter>
+
+    <!-- Subtle drop shadow for the interlocking capsules -->
+    <filter id="capsuleShadow" x="180" y="180" width="664" height="664" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#040508" flood-opacity="0.58" />
+    </filter>
+
+    <!-- Soft depth shadow cast by front amber capsule onto ivory capsule -->
+    <filter id="armOverlapShadow" x="220" y="200" width="520" height="620" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="12" dy="8" stdDeviation="14" flood-color="#090B12" flood-opacity="0.46" />
+    </filter>
+
+    <!-- Deep obsidian squircle background -->
+    <linearGradient id="bgGrad" x1="150" y1="100" x2="874" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#272C3D" />
+      <stop offset="48%" stop-color="#171A24" />
+      <stop offset="100%" stop-color="#0C0E15" />
+    </linearGradient>
+
+    <!-- Top cool specular sheen -->
+    <radialGradient id="topSheen" cx="512" cy="140" r="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.12" />
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.02" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Warm amber ambient glow behind the V vertex -->
+    <radialGradient id="amberGlow" cx="500" cy="690" r="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF9F2E" stop-opacity="0.34" />
+      <stop offset="50%" stop-color="#FF7A18" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#FF7A18" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Subtle inner border rim -->
+    <linearGradient id="rimGrad" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24" />
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04" />
+    </linearGradient>
+
+    <!-- Left arm: Vocap warm amber capsule -->
+    <linearGradient id="amberArm" x1="0" y1="-254" x2="0" y2="254" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFD479" />
+      <stop offset="45%" stop-color="#FF9F2E" />
+      <stop offset="100%" stop-color="#EA660E" />
+    </linearGradient>
+
+    <!-- Left arm inner specular highlight -->
+    <linearGradient id="amberHighlight" x1="0" y1="-242" x2="0" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF6DF" stop-opacity="0.36" />
+      <stop offset="40%" stop-color="#FFE0A3" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#FF9F2E" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Right arm: frosted ivory/platinum capsule -->
+    <linearGradient id="ivoryArm" x1="0" y1="-254" x2="0" y2="254" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="52%" stop-color="#E7ECF5" />
+      <stop offset="100%" stop-color="#B6C2D9" />
+    </linearGradient>
+
+    <!-- Floating micro amber dot (Vocap active capsule indicator) -->
+    <radialGradient id="orbGrad" cx="500" cy="332" r="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE5A5" />
+      <stop offset="55%" stop-color="#FF9F2E" />
+      <stop offset="100%" stop-color="#E8640C" />
+    </radialGradient>
+
+    <clipPath id="squircleClip">
+      <rect x="100" y="100" width="824" height="824" rx="188" />
+    </clipPath>
+  </defs>
+
+  <!-- Main Apple HIG squircle body -->
+  <g filter="url(#appShadow)">
+    <rect x="100" y="100" width="824" height="824" rx="188" fill="url(#bgGrad)" />
+    <g clip-path="url(#squircleClip)">
+      <rect x="100" y="100" width="824" height="824" fill="url(#topSheen)" />
+      <rect x="100" y="100" width="824" height="824" fill="url(#amberGlow)" />
+      <!-- Subtle horizontal floating capsule aura in background -->
+      <rect x="206" y="458" width="612" height="108" rx="54" fill="#FFFFFF" fill-opacity="0.032" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="2" />
+    </g>
+    <rect x="101.5" y="101.5" width="821" height="821" rx="186.5" stroke="url(#rimGrad)" stroke-width="3" />
+  </g>
+
+  <!-- Sculptural Interlocking Dual-Capsule "V" Emblem (exact shared vertex at 512, 686) -->
+  <g filter="url(#capsuleShadow)">
+    <!-- Back Right Arm (Platinum/Ivory Capsule) -->
+    <g transform="translate(585.46, 512.95) rotate(23)">
+      <rect x="-66" y="-254" width="132" height="508" rx="66" fill="url(#ivoryArm)" />
+      <rect x="-63.5" y="-251.5" width="127" height="503" rx="63.5" stroke="#FFFFFF" stroke-opacity="0.58" stroke-width="3" />
+    </g>
+
+    <!-- Front Left Arm (Luminous Amber Capsule) -->
+    <g filter="url(#armOverlapShadow)">
+      <g transform="translate(438.54, 512.95) rotate(-23)">
+        <rect x="-66" y="-254" width="132" height="508" rx="66" fill="url(#amberArm)" />
+        <rect x="-58" y="-246" width="116" height="492" rx="58" stroke="url(#amberHighlight)" stroke-width="4" />
+      </g>
+    </g>
+
+    <!-- Luminous amber dot floating in upper V cradle -->
+    <circle cx="512" cy="344" r="34" fill="url(#orbGrad)" />
+    <circle cx="502" cy="333" r="11" fill="#FFF9EA" fill-opacity="0.7" />
+  </g>
+</svg>

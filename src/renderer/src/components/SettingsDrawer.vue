@@ -6,6 +6,7 @@ import {
   HardDrive,
   Keyboard,
   LogOut,
+  Power,
   RefreshCw,
   RotateCcw,
   Settings as SettingsIcon,
@@ -48,6 +49,7 @@ const props = defineProps<{
   learnedCount: number
   totalCount: number
   syncing: boolean
+  appVersion?: string
 }>()
 
 const emit = defineEmits<{
@@ -211,6 +213,10 @@ function resetPos(): void {
   void window.api.resetPosition()
 }
 
+function quitApp(): void {
+  void window.api.quitApp()
+}
+
 onUnmounted(() => {
   if (countdownTimer) clearInterval(countdownTimer)
 })
@@ -307,7 +313,7 @@ onUnmounted(() => {
                 </Button>
                 <Button variant="destructive" size="sm" data-act="logout" @click="emit('logout')">
                   <LogOut class="h-3.5 w-3.5" />
-                  退出
+                  退出登录
                 </Button>
               </div>
             </Card>
@@ -549,6 +555,19 @@ onUnmounted(() => {
               />
             </div>
 
+            <div v-if="isMac" class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">在程序坞 (Dock) 显示图标</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  开启时可在 Dock 栏和强制退出中找到 Vocap
+                </div>
+              </div>
+              <Switch
+                :model-value="settings.showInDock !== false"
+                @update:model-value="(v) => emit('saveSettings', { showInDock: !!v })"
+              />
+            </div>
+
             <div v-if="!isLinux" class="flex items-center justify-between px-3 py-2.5">
               <div class="text-xs font-medium text-foreground">开机自动启动</div>
               <Switch
@@ -631,6 +650,10 @@ onUnmounted(() => {
                 立即复位
               </Button>
             </div>
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <span class="text-muted-foreground">退出 Vocap（也支持右键浮窗菜单）</span>
+              <Badge variant="outline" class="font-mono">{{ isMac ? '⌘Q' : 'Ctrl+Q' }}</Badge>
+            </div>
           </Card>
         </TabsContent>
 
@@ -670,5 +693,25 @@ onUnmounted(() => {
         </TabsContent>
       </div>
     </Tabs>
+
+    <!-- Persistent Footer with Version & Quit App -->
+    <div
+      class="flex items-center justify-between border-t border-white/[0.08] bg-black/20 px-4 py-2.5"
+    >
+      <span class="font-mono text-[11px] text-muted-foreground">
+        Vocap {{ appVersion ? `v${appVersion}` : '' }}
+      </span>
+      <Button
+        variant="outline"
+        size="xs"
+        data-act="quit-app"
+        class="h-7 border-rose-500/25 bg-rose-500/[0.08] px-2.5 text-rose-300 hover:border-rose-400/50 hover:bg-rose-500/20 hover:text-rose-200"
+        :title="`退出 Vocap (${isMac ? '⌘Q' : 'Ctrl+Q'})`"
+        @click="quitApp"
+      >
+        <Power class="h-3 w-3" />
+        退出 Vocap
+      </Button>
+    </div>
   </div>
 </template>

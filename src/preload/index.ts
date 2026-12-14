@@ -41,6 +41,8 @@ const api: LexisApi = {
   resize: (size: { w: number; h: number }) => ipcRenderer.invoke('bounds-resize', size),
   resetPosition: () => ipcRenderer.invoke('reset-position'),
   toggleBoss: () => ipcRenderer.invoke('toggle-boss'),
+  quitApp: () => ipcRenderer.invoke('quit-app'),
+  showContextMenu: () => ipcRenderer.invoke('show-context-menu'),
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
   settingsOpen: (v: boolean) => ipcRenderer.send('settings-open', v),
   walkmanState: (active: boolean, playing: boolean) =>
@@ -69,7 +71,8 @@ const api: LexisApi = {
   onCollapsed: (fn: (collapsed: boolean) => void) => subscribe<boolean>('collapsed', fn),
   onPause: (fn: (paused: boolean) => void) => subscribe<boolean>('pause', fn),
   onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) =>
-    subscribe<'toggle' | 'next'>('walkman-cmd', fn)
+    subscribe<'toggle' | 'next'>('walkman-cmd', fn),
+  onOpenSettings: (fn: () => void) => subscribe<void>('open-settings', fn)
 }
 
 contextBridge.exposeInMainWorld('api', api)

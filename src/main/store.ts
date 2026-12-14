@@ -39,7 +39,7 @@ export const DEFAULT_DICTATION: Settings['dictation'] = {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 4,
+  settingsVersion: 5,
   passThrough: false,
   hoverExpand: false,
   capsuleOpacity: 0.82,
@@ -53,6 +53,7 @@ export const DEFAULT_SETTINGS: Settings = {
   idleSeconds: 180,
   autoStart: false,
   autoHideFullscreen: false,
+  showInDock: true,
   showExampleImage: false,
   autoPronounce: false,
   cloudWriteSync: true,
@@ -186,8 +187,14 @@ export class VocapStore {
       }
       migrated = true
     }
+    if (ver < 5) {
+      if (typeof rawSettings.showInDock !== 'boolean') {
+        this.settings.showInDock = true
+      }
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 4
+      this.settings.settingsVersion = 5
       this.saveSettings()
     }
 

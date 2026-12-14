@@ -14,6 +14,7 @@ files:
 asarUnpack:
   - resources/**
 mac:
+  icon: build/icon.icns
   entitlementsInherit: build/entitlements.mac.plist
   notarize: false
   category: public.app-category.education
@@ -29,6 +30,7 @@ mac:
 dmg:
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
 win:
+  icon: build/icon.ico
   executableName: Vocap
   target:
     - target: nsis
@@ -45,6 +47,7 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
 linux:
+  icon: build/icon.png
   executableName: vocap
   maintainer: Vocap Contributors
   category: Education

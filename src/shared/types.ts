@@ -142,6 +142,7 @@ export interface Settings {
   idleSeconds: number
   autoStart: boolean
   autoHideFullscreen: boolean
+  showInDock: boolean
   showExampleImage: boolean
   autoPronounce: boolean
   cloudWriteSync: boolean
@@ -308,6 +309,7 @@ export interface AppState {
   chapters: ChapterItem[]
   cache: CacheStats
   collapsed?: boolean
+  appVersion?: string
 }
 
 export interface SyncPullResult {
@@ -363,6 +365,8 @@ export interface LexisApi {
   resize: (size: { w: number; h: number }) => Promise<void>
   resetPosition: () => Promise<void>
   toggleBoss: () => Promise<void>
+  quitApp: () => Promise<void>
+  showContextMenu: () => Promise<void>
   openExternal: (url: string) => Promise<void>
   settingsOpen: (v: boolean) => void
   walkmanState: (active: boolean, playing: boolean) => void
@@ -403,4 +407,5 @@ export interface LexisApi {
   onCollapsed: (fn: (collapsed: boolean) => void) => () => void
   onPause: (fn: (paused: boolean) => void) => () => void
   onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) => () => void
+  onOpenSettings: (fn: () => void) => () => void
 }
