@@ -126,3 +126,7 @@ pnpm build:linux        # Linux x64 (.AppImage / .deb)
 ## 许可证
 
 本仓库中自行编写的源代码按 [MIT 许可证](LICENSE) 开源。MIT 许可仅覆盖本项目自身代码，第三方词库、音频、商标及服务接口不在本许可范围内（详见[声明](#声明)）。
+
+## 友情链接
+
+[LINUX DO](https://linux.do) — 新的理想型社区
