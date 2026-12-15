@@ -921,6 +921,7 @@ export interface LexisApi {
     subtitle?: string
     words: Array<{ w: string; us?: string; uk?: string; meaning: string }>
     includeAnswers?: boolean
+    showPhonetics?: boolean
   }) => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>
   // General Dictionary & Offline MIT ECDICT
   dictGetStatus: () => Promise<EcdictStatus>

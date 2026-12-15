@@ -634,7 +634,7 @@ onUnmounted(() => {
       <!-- Sub-panel: Play Settings Sheet -->
       <div
         v-if="activeSubPanel === 'settings'"
-        class="max-h-[82%] overflow-y-auto lexis-scroll rounded-t-2xl border-t border-white/15 bg-[#14161e] p-4 shadow-2xl space-y-3"
+        class="max-h-[82%] overflow-y-auto lexis-scroll rounded-t-2xl border-t border-white/15 bg-popover p-4 shadow-2xl space-y-3"
       >
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold text-foreground">随身听播放设置</span>
@@ -763,7 +763,7 @@ onUnmounted(() => {
       <!-- Sub-panel: Playlist -->
       <div
         v-else-if="activeSubPanel === 'playlist'"
-        class="flex max-h-[75%] flex-col rounded-t-2xl border-t border-white/15 bg-[#14161e] shadow-2xl"
+        class="flex max-h-[75%] flex-col rounded-t-2xl border-t border-white/15 bg-popover shadow-2xl"
       >
         <div class="flex items-center justify-between border-b border-white/[0.08] px-4 py-2.5">
           <span class="text-xs font-semibold">播放列表（{{ playlist.length }} 词）</span>
@@ -797,7 +797,7 @@ onUnmounted(() => {
       <!-- Sub-panel: Sleep Timer -->
       <div
         v-else-if="activeSubPanel === 'timer'"
-        class="rounded-t-2xl border-t border-white/15 bg-[#14161e] p-4 shadow-2xl space-y-2.5"
+        class="rounded-t-2xl border-t border-white/15 bg-popover p-4 shadow-2xl space-y-2.5"
       >
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold">定时关闭</span>

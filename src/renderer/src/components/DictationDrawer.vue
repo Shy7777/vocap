@@ -848,7 +848,7 @@ onUnmounted(() => {
           <!-- Inline Settings Sheet -->
           <div
             v-if="activeSubPanel === 'settings'"
-            class="rounded-t-2xl border-t border-white/15 bg-[#14161e] p-4 shadow-2xl space-y-3"
+            class="rounded-t-2xl border-t border-white/15 bg-popover p-4 shadow-2xl space-y-3"
           >
             <div class="flex items-center justify-between">
               <span class="text-xs font-semibold">听写播放设置</span>
@@ -918,7 +918,7 @@ onUnmounted(() => {
           <!-- Inline Shuffled Playlist / Answer Check Sheet -->
           <div
             v-else-if="activeSubPanel === 'playlist'"
-            class="flex max-h-[75%] flex-col rounded-t-2xl border-t border-white/15 bg-[#14161e] shadow-2xl"
+            class="flex max-h-[75%] flex-col rounded-t-2xl border-t border-white/15 bg-popover shadow-2xl"
           >
             <div class="flex items-center justify-between border-b border-white/[0.08] px-4 py-2.5">
               <span class="text-xs font-semibold">本轮随机词表（{{ playlist.length }} 词）</span>
@@ -1004,7 +1004,7 @@ onUnmounted(() => {
         class="absolute inset-0 z-40 flex items-center justify-center bg-black/65 px-6 backdrop-blur-xs"
       >
         <div
-          class="w-full max-w-[300px] rounded-2xl border border-white/15 bg-[#181b25] p-5 text-center shadow-2xl"
+          class="w-full max-w-[300px] rounded-2xl border border-white/15 bg-popover p-5 text-center shadow-2xl"
         >
           <div
             class="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-primary/15 text-primary"

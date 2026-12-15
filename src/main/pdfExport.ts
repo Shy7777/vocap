@@ -1,6 +1,9 @@
 // Native A4 printable dictation worksheet PDF generator using Electron's built-in Chromium PDF engine (zero external deps).
 import { BrowserWindow } from 'electron'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 export interface DictationPdfWord {
   w: string
@@ -14,7 +17,10 @@ export interface DictationPdfPayload {
   subtitle?: string
   words: DictationPdfWord[]
   includeAnswers?: boolean
+  showPhonetics?: boolean
 }
+
+const MAX_PDF_WORDS = 3000
 
 function escapeHtml(raw: string): string {
   return String(raw || '')
@@ -32,13 +38,28 @@ function formatToday(): string {
 }
 
 export function buildDictationWorksheetHtml(payload: DictationPdfPayload): string {
-  const words = payload.words.slice(0, 600)
+  const totalProvided = payload.words.length
+  const words = payload.words.slice(0, MAX_PDF_WORDS)
+  const truncated = totalProvided > words.length
   const title = escapeHtml(payload.title || 'Vocap 单词默写纸')
-  const subtitle = escapeHtml(payload.subtitle || `共 ${words.length} 词 · ${formatToday()}`)
+  const includeAnswers = payload.includeAnswers !== false
+  const showPhonetics = !!payload.showPhonetics
+
+  const subParts = [
+    truncated
+      ? `导出前 ${words.length} 词（原列表共 ${totalProvided} 词）`
+      : `共 ${words.length} 词`,
+    showPhonetics ? '含音标提示' : '纯中文提示',
+    includeAnswers ? '含参考答案页' : '不含答案页',
+    formatToday()
+  ]
+  const subtitle = escapeHtml(
+    payload.subtitle ? `${payload.subtitle} · ${subParts[0]}` : subParts.join(' · ')
+  )
 
   const promptRows = words
     .map((item, idx) => {
-      const phonetic = item.us || item.uk || ''
+      const phonetic = showPhonetics ? item.us || item.uk || '' : ''
       const meaning = escapeHtml(item.meaning || '（暂无中文释义）')
       return `
         <div class="row">
@@ -67,29 +88,29 @@ export function buildDictationWorksheetHtml(payload: DictationPdfPayload): strin
     })
     .join('')
 
-  const includeAnswers = payload.includeAnswers !== false
-
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
 <title>${title}</title>
 <style>
-  @page { size: A4; margin: 14mm 13mm; }
+  @page { size: A4; }
   * { box-sizing: border-box; }
-  body {
+  html, body {
     margin: 0;
     padding: 0;
+    width: 100%;
     font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
     color: #18181b;
     background: #ffffff;
-    font-size: 11px;
+    font-size: 11.5px;
     line-height: 1.45;
   }
   .header {
     display: flex;
     justify-content: space-between;
     align-items: flex-end;
+    gap: 12px;
     padding-bottom: 10px;
     margin-bottom: 14px;
     border-bottom: 1.5px solid #18181b;
@@ -117,52 +138,68 @@ export function buildDictationWorksheetHtml(payload: DictationPdfPayload): strin
     text-align: right;
     font-size: 10.5px;
     color: #3f3f46;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .score-line {
     display: inline-block;
-    width: 52px;
+    width: 50px;
     border-bottom: 1px solid #52525b;
     margin: 0 3px;
   }
+  /* Strictly equal 50/50 columns via minmax(0, 1fr) so long meanings NEVER overflow or shrink the page */
   .grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    column-gap: 20px;
-    row-gap: 11px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 18px;
+    row-gap: 12px;
+    width: 100%;
   }
   .row {
+    min-width: 0;
+    overflow: hidden;
     break-inside: avoid;
     page-break-inside: avoid;
   }
   .row-top {
     display: flex;
     align-items: baseline;
-    gap: 5px;
-    min-height: 16px;
+    gap: 4px;
+    min-width: 0;
+    width: 100%;
+    min-height: 17px;
+    overflow: hidden;
   }
   .idx {
     font-weight: 700;
     color: #71717a;
-    min-width: 22px;
+    min-width: 24px;
+    flex-shrink: 0;
     font-variant-numeric: tabular-nums;
   }
   .meaning {
     color: #18181b;
-    font-size: 11px;
-    flex: 1;
+    font-size: 11.5px;
+    flex: 1 1 0%;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .ph {
     font-size: 9.5px;
-    color: #a1a1aa;
+    color: #71717a;
+    flex: 0 1 auto;
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
+    text-align: right;
   }
   .write-line {
-    height: 22px;
-    margin-left: 26px;
-    border-bottom: 1px solid #a1a1aa;
+    height: 26px;
+    margin-left: 28px;
+    border-bottom: 1px solid #94a3b8;
   }
   .answer-page {
     page-break-before: always;
@@ -178,6 +215,7 @@ export function buildDictationWorksheetHtml(payload: DictationPdfPayload): strin
   }
   table {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
     font-size: 10.5px;
   }
@@ -187,21 +225,22 @@ export function buildDictationWorksheetHtml(payload: DictationPdfPayload): strin
     border-bottom: 0.5px solid #e4e4e7;
   }
   td {
-    padding: 4px 6px;
-    vertical-align: baseline;
+    padding: 4.5px 6px;
+    vertical-align: top;
+    word-break: break-word;
   }
   .ans-idx {
-    width: 32px;
+    width: 36px;
     color: #71717a;
     font-variant-numeric: tabular-nums;
   }
   .ans-word {
-    width: 155px;
+    width: 132px;
     font-weight: 700;
     color: #09090b;
   }
   .ans-ph {
-    width: 110px;
+    width: 112px;
     color: #71717a;
     font-size: 9.5px;
   }
@@ -243,6 +282,13 @@ export async function exportWorksheetPdf(
     throw new Error('当前列表中没有可导出的单词')
   }
   const html = buildDictationWorksheetHtml(payload)
+  const tmpHtml = path.join(
+    os.tmpdir(),
+    `vocap-worksheet-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.html`
+  )
+  await fs.promises.writeFile(tmpHtml, html, 'utf-8')
+
+  const safeHeaderTitle = escapeHtml(payload.title || 'Vocap 单词默写纸')
   const pdfWin = new BrowserWindow({
     show: false,
     width: 794,
@@ -253,17 +299,20 @@ export async function exportWorksheetPdf(
     }
   })
   try {
-    const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
-    await pdfWin.loadURL(dataUrl)
+    await pdfWin.loadFile(tmpHtml)
     const pdfBuf = await pdfWin.webContents.printToPDF({
       pageSize: 'A4',
       printBackground: true,
-      margins: { top: 0.35, bottom: 0.35, left: 0.35, right: 0.35 }
+      displayHeaderFooter: true,
+      headerTemplate: `<div style="width:100%;padding:0 12mm;font-size:8px;color:#71717a;font-family:-apple-system,PingFang SC,Microsoft YaHei,sans-serif;display:flex;justify-content:space-between;"><span>VOCAP 单词默写纸 · ${safeHeaderTitle}</span><span>${formatToday()}</span></div>`,
+      footerTemplate: `<div style="width:100%;padding:0 12mm;font-size:8px;color:#71717a;font-family:-apple-system,PingFang SC,Microsoft YaHei,sans-serif;display:flex;justify-content:space-between;"><span>Vocap</span><span>第 <span class="pageNumber"></span> / <span class="totalPages"></span> 页</span></div>`,
+      margins: { top: 0.55, bottom: 0.55, left: 0.45, right: 0.45 }
     })
     await fs.promises.writeFile(targetPath, pdfBuf)
   } finally {
     if (!pdfWin.isDestroyed()) {
       pdfWin.destroy()
     }
+    await fs.promises.unlink(tmpHtml).catch(() => {})
   }
 }

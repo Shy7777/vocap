@@ -2410,6 +2410,7 @@ function registerIpc(): void {
         subtitle?: string
         words: Array<{ w: string; us?: string; uk?: string; meaning: string }>
         includeAnswers?: boolean
+        showPhonetics?: boolean
       }
     ) => {
       try {

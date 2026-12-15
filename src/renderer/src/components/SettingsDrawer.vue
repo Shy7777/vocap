@@ -596,7 +596,7 @@ onUnmounted(() => {
             <div class="flex items-center justify-between text-xs">
               <span class="font-medium text-foreground">外观主题</span>
               <span class="text-[10.5px] text-muted-foreground">
-                {{ settings.theme === 'light' ? '浅色毛玻璃' : '深色暗夜' }}
+                {{ settings.theme === 'light' ? '浅色清透' : '深色暗夜' }}
               </span>
             </div>
             <div class="grid grid-cols-2 gap-1.5">
@@ -626,7 +626,7 @@ onUnmounted(() => {
                 @click="setTheme('light')"
               >
                 <Sun class="h-3.5 w-3.5" />
-                浅色毛玻璃
+                浅色清透
               </button>
             </div>
           </Card>

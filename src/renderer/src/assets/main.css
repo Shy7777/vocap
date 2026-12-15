@@ -123,28 +123,75 @@ html.theme-light {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-/* Light frosted-glass surfaces & crisp high-contrast overrides */
+/* Toast tones (dark default + crisp light override below) */
+.lexis-toast-success {
+  border-color: rgba(16, 185, 129, 0.4);
+  background: rgba(16, 35, 27, 0.95);
+  color: #a7f3d0;
+}
+
+.lexis-toast-warning {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(38, 28, 15, 0.95);
+  color: #fde68a;
+}
+
+.lexis-toast-error {
+  border-color: rgba(244, 63, 94, 0.4);
+  background: rgba(39, 17, 21, 0.95);
+  color: #fecdd3;
+}
+
+.lexis-toast-default {
+  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(21, 23, 32, 0.95);
+  color: #f4f4f6;
+}
+
+/* Light surfaces with high-luminance opacity floor so text never turns muddy over dark desktops */
 html.theme-light .lexis-capsule-surface {
-  background: rgba(248, 250, 252, var(--lexis-capsule-alpha, 0.86));
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, calc(0.72 + var(--lexis-capsule-alpha, 0.82) * 0.27));
+  border: 1px solid rgba(15, 23, 42, 0.16);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 6px 20px rgba(15, 23, 42, 0.08);
-  backdrop-filter: blur(16px) saturate(160%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 4px 16px rgba(15, 23, 42, 0.14);
 }
 
 html.theme-light .lexis-card-surface,
 html.theme-light .lexis-drawer-surface {
-  background: rgba(248, 250, 252, var(--lexis-card-alpha, 0.94));
-  border: 1px solid rgba(15, 23, 42, 0.13);
+  background: rgba(255, 255, 255, calc(0.76 + var(--lexis-card-alpha, 0.92) * 0.23));
+  border: 1px solid rgba(15, 23, 42, 0.15);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 12px 32px rgba(15, 23, 42, 0.1);
-  backdrop-filter: blur(18px) saturate(160%);
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+html.theme-light .lexis-toast-success {
+  border-color: rgba(5, 150, 105, 0.35);
+  background: rgba(236, 253, 245, 0.98);
+  color: #065f46;
+}
+
+html.theme-light .lexis-toast-warning {
+  border-color: rgba(217, 119, 6, 0.35);
+  background: rgba(255, 251, 235, 0.98);
+  color: #92400e;
+}
+
+html.theme-light .lexis-toast-error {
+  border-color: rgba(225, 29, 72, 0.35);
+  background: rgba(255, 241, 242, 0.98);
+  color: #9f1239;
+}
+
+html.theme-light .lexis-toast-default {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: rgba(255, 255, 255, 0.98);
+  color: #141720;
 }
 
 html.theme-light [class*='border-white/'] {
-  border-color: rgba(15, 23, 42, 0.1) !important;
+  border-color: rgba(15, 23, 42, 0.11) !important;
 }
 
 html.theme-light [class*='divide-white/'] > :not(:last-child) {
@@ -167,8 +214,17 @@ html.theme-light [role='switch'][data-state='unchecked'] {
   background-color: rgba(15, 23, 42, 0.18) !important;
 }
 
-html.theme-light [class*='bg-black/'] {
+/* Subtle inner surface dark tints -> light surface tints */
+html.theme-light [class*='bg-black/1'],
+html.theme-light [class*='bg-black/2'],
+html.theme-light [class*='bg-black/3'] {
   background-color: rgba(15, 23, 42, 0.045) !important;
+}
+
+/* Modal / bottom-sheet backdrop scrims stay properly dimmed in light mode */
+html.theme-light [class*='bg-black/5'],
+html.theme-light [class*='bg-black/6'] {
+  background-color: rgba(15, 23, 42, 0.3) !important;
 }
 
 html.theme-light [class*='text-white/'] {

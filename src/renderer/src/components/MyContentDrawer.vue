@@ -455,7 +455,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
         class="absolute inset-0 z-20 flex flex-col justify-end bg-black/55 backdrop-blur-[1px]"
         @click.self="closePicker"
       >
-        <div class="rounded-t-2xl border-t border-white/15 bg-[#151822] p-4 shadow-2xl space-y-2.5">
+        <div class="rounded-t-2xl border-t border-white/15 bg-popover p-4 shadow-2xl space-y-2.5">
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-foreground">
               {{

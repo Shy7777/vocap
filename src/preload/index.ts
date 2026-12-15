@@ -194,6 +194,7 @@ const api: LexisApi = {
     subtitle?: string
     words: Array<{ w: string; us?: string; uk?: string; meaning: string }>
     includeAnswers?: boolean
+    showPhonetics?: boolean
   }) => ipcRenderer.invoke('export-dictation-pdf', params),
   // General Dictionary & Offline MIT ECDICT
   dictGetStatus: () => ipcRenderer.invoke('dict-get-status'),
