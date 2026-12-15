@@ -211,6 +211,7 @@ const api: LexisApi = {
   onWalkmanCmd: (fn: (cmd: 'toggle' | 'next' | 'prev') => void) =>
     subscribe<'toggle' | 'next' | 'prev'>('walkman-cmd', fn),
   onOpenSettings: (fn: () => void) => subscribe<void>('open-settings', fn),
+  onSelectSkin: (fn) => subscribe<Settings['skin']>('select-skin', fn),
   onAiStream: (fn: (ev: AiStreamEvent) => void) => subscribe<AiStreamEvent>('ai-stream', fn),
   onOpenAiLookup: (fn: (text: string) => void) => subscribe<string>('open-ai-lookup', fn),
   onDictProgress: (fn: (ev: EcdictProgressEvent) => void) =>

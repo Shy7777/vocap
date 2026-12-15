@@ -7,6 +7,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   powerMonitor,
   screen,
   session,
@@ -16,6 +17,7 @@ import {
 import type { SaveDialogOptions } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { isLightSkin, resolveSkin, SKINS } from '@shared/skins'
 import type {
   AccentType,
   AppState,
@@ -1295,6 +1297,10 @@ function createTrayIcon(): Electron.NativeImage {
   return nativeImage.createEmpty()
 }
 
+function applyNativeSkin(): void {
+  nativeTheme.themeSource = isLightSkin(store.settings.skin) ? 'light' : 'system'
+}
+
 function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstructorOptions[] {
   const isMac = process.platform === 'darwin'
   const items: Electron.MenuItemConstructorOptions[] = [
@@ -1338,6 +1344,15 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
       label: '偏好与设置…',
       accelerator: isMac ? 'Command+,' : 'Control+,',
       click: () => openSettingsView()
+    },
+    {
+      label: '界面皮肤',
+      submenu: SKINS.map(({ id, label }) => ({
+        label,
+        type: 'radio' as const,
+        checked: store.settings.skin === id,
+        click: () => send('select-skin', id)
+      }))
     },
     {
       label: '重置到右下角',
@@ -1744,6 +1759,7 @@ function registerIpc(): void {
     const loginItemChanged =
       typeof partial.autoStart === 'boolean' && partial.autoStart !== store.settings.autoStart
     const merged: Partial<Settings> = { ...partial }
+    if ('skin' in merged) merged.skin = resolveSkin(merged.skin)
     if (merged.passThrough === true) {
       merged.hoverExpand = true
     }
@@ -1764,7 +1780,12 @@ function registerIpc(): void {
         : {})
     }
     store.saveSettings()
-    applySideEffects(loginItemChanged)
+    if (merged.skin) applyNativeSkin()
+    if (merged.skin && Object.keys(merged).length === 1) {
+      updateTrayMenu()
+    } else {
+      applySideEffects(loginItemChanged)
+    }
     return store.settings
   })
 
@@ -2574,6 +2595,7 @@ app.on('before-quit', () => {
 app.whenReady().then(() => {
   if (!gotSingleInstanceLock) return
   store.load()
+  applyNativeSkin()
   assets = new VocapAssets((patches) => {
     send('words-updated', patches)
   })

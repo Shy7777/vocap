@@ -344,7 +344,7 @@ function formatLabel(fmt: string): string {
           spellcheck="false"
           data-act="local-paste-textarea"
           placeholder="每行一个词，支持以下写法：&#10;serendipity /ˌserənˈdɪpəti/ n. 机缘巧合&#10;ephemeral - adj. 短暂的；转瞬即逝的&#10;resilient&#9;adj. 有韧性的&#10;或直接粘贴 CSV / JSON 词表内容…"
-          class="lexis-scroll w-full resize-none rounded-lg border border-white/10 bg-black/25 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground placeholder:text-muted-foreground/70 outline-none focus:border-primary/50"
+          class="lexis-scroll w-full resize-none rounded-lg border border-contrast/10 bg-well px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground placeholder:text-muted-foreground/70 outline-none focus:border-primary/50"
         />
         <Button
           variant="soft"
@@ -393,7 +393,7 @@ function formatLabel(fmt: string): string {
           />
         </div>
 
-        <div class="space-y-1 rounded-lg bg-black/25 p-2 text-[11px]">
+        <div class="space-y-1 rounded-lg bg-well p-2 text-[11px]">
           <div class="text-[10px] text-muted-foreground">前 5 条解析预览：</div>
           <div
             v-for="(item, idx) in preview.sample || []"
@@ -463,7 +463,7 @@ function formatLabel(fmt: string): string {
             :class="
               catalogCategory === cat
                 ? 'border-emerald-400/50 bg-emerald-500/18 text-emerald-300'
-                : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+                : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
             "
             @click="catalogCategory = cat"
           >
@@ -475,7 +475,7 @@ function formatLabel(fmt: string): string {
           <div
             v-for="item in filteredCatalog"
             :key="item.id"
-            class="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-2"
+            class="flex items-center justify-between gap-2 rounded-lg border border-line-soft bg-surface px-2.5 py-2"
           >
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
@@ -536,7 +536,7 @@ function formatLabel(fmt: string): string {
             :class="
               Math.abs(fsrsRetention - preset.value) < 0.015
                 ? 'border-primary/50 bg-primary/18 text-primary'
-                : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+                : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
             "
             @click="emit('updateFsrs', { fsrsRetention: preset.value })"
           >
@@ -558,7 +558,7 @@ function formatLabel(fmt: string): string {
             :class="
               fsrsQueueOrder === opt.value
                 ? 'border-emerald-400/50 bg-emerald-500/18 text-emerald-300'
-                : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+                : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
             "
             @click="emit('updateFsrs', { fsrsQueueOrder: opt.value })"
           >
@@ -568,23 +568,23 @@ function formatLabel(fmt: string): string {
       </div>
 
       <div v-if="fsrsStats" class="grid grid-cols-4 gap-1.5 pt-0.5 text-center">
-        <div class="rounded-lg bg-white/[0.04] px-1.5 py-1.5">
+        <div class="rounded-lg bg-surface px-1.5 py-1.5">
           <div class="font-mono text-xs font-semibold text-amber-300">{{ fsrsStats.dueCount }}</div>
           <div class="text-[9.5px] text-muted-foreground">今日待复习</div>
         </div>
-        <div class="rounded-lg bg-white/[0.04] px-1.5 py-1.5">
+        <div class="rounded-lg bg-surface px-1.5 py-1.5">
           <div class="font-mono text-xs font-semibold text-rose-300">
             {{ fsrsStats.learningCount }}
           </div>
           <div class="text-[9.5px] text-muted-foreground">巩固中</div>
         </div>
-        <div class="rounded-lg bg-white/[0.04] px-1.5 py-1.5">
+        <div class="rounded-lg bg-surface px-1.5 py-1.5">
           <div class="font-mono text-xs font-semibold text-sky-300">
             {{ fsrsStats.reviewCount }}
           </div>
           <div class="text-[9.5px] text-muted-foreground">长期复习</div>
         </div>
-        <div class="rounded-lg bg-white/[0.04] px-1.5 py-1.5">
+        <div class="rounded-lg bg-surface px-1.5 py-1.5">
           <div class="font-mono text-xs font-semibold text-emerald-300">
             {{ fsrsStats.masteredCount }}
           </div>
@@ -634,7 +634,7 @@ function formatLabel(fmt: string): string {
           :class="
             b.id === activeBook.bookId
               ? 'border-primary/40 bg-primary/[0.08]'
-              : 'border-white/[0.06] bg-white/[0.03]'
+              : 'border-contrast/[0.06] bg-contrast/[0.03]'
           "
         >
           <div class="min-w-0 flex-1">
@@ -698,7 +698,7 @@ function formatLabel(fmt: string): string {
 
       <div
         v-else
-        class="flex flex-col items-center gap-1.5 rounded-lg border border-dashed border-white/10 py-5 text-center"
+        class="flex flex-col items-center gap-1.5 rounded-lg border border-dashed border-contrast/10 py-5 text-center"
       >
         <Database class="h-5 w-5 text-muted-foreground/70" />
         <p class="text-xs text-muted-foreground">尚未导入本地词书</p>

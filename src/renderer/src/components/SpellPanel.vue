@@ -84,9 +84,9 @@ const syllableHint = computed(() => {
 
 const slotSizeClass = computed(() => {
   const len = slots.value.length
-  if (len <= 9) return 'h-10 w-8 text-base'
-  if (len <= 12) return 'h-9 w-7 text-sm'
-  if (len <= 16) return 'h-8 w-6 text-xs'
+  if (len <= 8) return 'h-10 w-8 text-base'
+  if (len <= 10) return 'h-9 w-7 text-sm'
+  if (len <= 13) return 'h-8 w-6 text-xs'
   return 'h-7 w-5 text-[11px]'
 })
 
@@ -366,7 +366,7 @@ onUnmounted(() => {
       <!-- Hint mode strip + keyboard tick sound toggle + streak -->
       <div class="flex items-center justify-between gap-2">
         <div
-          class="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-white/[0.03] p-0.5"
+          class="inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5"
         >
           <button
             v-for="opt in HINT_OPTIONS"
@@ -443,8 +443,8 @@ onUnmounted(() => {
       <div class="space-y-2 py-1">
         <div
           data-spell-slots="true"
-          class="flex flex-wrap items-center justify-center gap-1.5"
-          :class="wrongFlash ? 'spell-shake' : ''"
+          class="flex flex-wrap items-center justify-center"
+          :class="[slots.length > 8 ? 'gap-1' : 'gap-1.5', wrongFlash ? 'spell-shake' : '']"
         >
           <template v-for="(slot, sIdx) in slots" :key="sIdx">
             <!-- Fixed punctuation / space separator (auto-skipped while typing) -->
@@ -472,7 +472,7 @@ onUnmounted(() => {
                         ? 'border-emerald-500/45 bg-emerald-500/[0.08] text-foreground'
                         : slot.letterIndex === typedLetters.length
                           ? 'border-primary bg-primary/[0.1] text-muted-foreground ring-2 ring-primary/30'
-                          : 'border-white/[0.1] bg-white/[0.03] text-muted-foreground/60'
+                          : 'border-contrast/12 bg-surface text-muted-foreground/60'
               ]"
             >
               <template v-if="slot.letterIndex < typedLetters.length">
@@ -481,7 +481,7 @@ onUnmounted(() => {
               <span v-else-if="getGhostHint(slot)" class="opacity-35">
                 {{ getGhostHint(slot) }}
               </span>
-              <span v-else class="h-0.5 w-2 rounded-full bg-white/15" />
+              <span v-else class="h-0.5 w-2 rounded-full bg-contrast/20" />
             </div>
           </template>
         </div>
@@ -527,7 +527,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Bottom Controls / FSRS Settlement -->
-    <div class="border-t border-white/[0.08] pt-2.5">
+    <div class="border-t border-line pt-2.5">
       <div v-if="!solved" class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5">
           <Button

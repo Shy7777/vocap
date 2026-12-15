@@ -320,7 +320,7 @@ async function removeSavedSentence(id: string): Promise<void> {
     </p>
 
     <!-- Embedded 15s Micro Sentence Practice -->
-    <Card class="space-y-2.5 border-white/[0.09] bg-white/[0.025] p-3">
+    <Card class="space-y-2.5 border-contrast/[0.09] bg-contrast/[0.025] p-3">
       <div class="flex items-center justify-between">
         <span class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
           <PenLine class="h-3.5 w-3.5 text-primary" />
@@ -396,17 +396,14 @@ async function removeSavedSentence(id: string): Promise<void> {
       </div>
 
       <!-- Saved micro-sentences -->
-      <div
-        v-if="note?.savedSentences?.length"
-        class="space-y-1.5 border-t border-white/[0.06] pt-2"
-      >
+      <div v-if="note?.savedSentences?.length" class="space-y-1.5 border-t border-line-soft pt-2">
         <div class="text-[10.5px] font-medium text-muted-foreground">
           已收藏造句（{{ note.savedSentences.length }}）
         </div>
         <div
           v-for="item in note.savedSentences"
           :key="item.id"
-          class="rounded-lg border border-white/[0.06] bg-black/25 px-2.5 py-2 text-[11px] space-y-1"
+          class="rounded-lg border border-line-soft bg-well px-2.5 py-2 text-[11px] space-y-1"
         >
           <div class="flex items-start justify-between gap-2">
             <span class="font-medium text-foreground/92 break-words">{{ item.input }}</span>

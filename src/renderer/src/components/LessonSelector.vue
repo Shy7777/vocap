@@ -131,7 +131,7 @@ function confirmSelection(): void {
   <div class="flex h-full flex-col overflow-hidden">
     <!-- Header -->
     <div
-      class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-3 cursor-grab active:cursor-grabbing"
+      class="lexis-topbar flex items-center justify-between border-b border-line px-3.5 py-3 cursor-grab active:cursor-grabbing"
       @mousedown="onHeaderMouseDown"
     >
       <div class="flex min-w-0 items-center gap-1.5">
@@ -160,7 +160,7 @@ function confirmSelection(): void {
     </div>
 
     <!-- Search bar -->
-    <div class="border-b border-white/[0.06] px-4 py-2">
+    <div class="border-b border-line-soft px-4 py-2">
       <div class="relative">
         <Search
           class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
@@ -174,10 +174,12 @@ function confirmSelection(): void {
     </div>
 
     <!-- Chapters list -->
-    <div class="lexis-scroll min-h-0 flex-1 divide-y divide-white/[0.05] overflow-y-auto px-3 py-1">
+    <div
+      class="lexis-scroll min-h-0 flex-1 divide-y divide-contrast/[0.05] overflow-y-auto px-3 py-1"
+    >
       <div v-for="ch in filteredChapters" :key="ch.id" class="py-1.5">
         <div
-          class="flex items-center justify-between gap-2 rounded-lg px-1.5 py-1.5 hover:bg-white/[0.04]"
+          class="flex items-center justify-between gap-2 rounded-lg px-1.5 py-1.5 hover:bg-item-hover"
         >
           <button
             type="button"
@@ -190,7 +192,7 @@ function confirmSelection(): void {
               :class="
                 selectedChapters.has(ch.id)
                   ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-white/25 bg-white/[0.03]'
+                  : 'border-contrast/25 bg-contrast/[0.03]'
               "
             >
               <Check v-if="selectedChapters.has(ch.id)" class="h-3 w-3 stroke-[3]" />
@@ -203,7 +205,7 @@ function confirmSelection(): void {
 
           <button
             type="button"
-            class="flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-white/[0.06] hover:text-foreground cursor-pointer"
+            class="flex items-center gap-0.5 rounded-md px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-contrast/[0.06] hover:text-foreground cursor-pointer"
             :title="expandedChapters.has(ch.id) ? '收起单词' : '展开查看单词'"
             @click="toggleExpand(ch.id)"
           >
@@ -216,12 +218,12 @@ function confirmSelection(): void {
         <!-- Expandable word preview -->
         <div
           v-if="expandedChapters.has(ch.id)"
-          class="mt-1 ml-7 flex flex-wrap gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.025] p-2"
+          class="mt-1 ml-7 flex flex-wrap gap-1.5 rounded-lg border border-line-soft bg-contrast/[0.025] p-2"
         >
           <span
             v-for="w in ch.wordItems"
             :key="w.id"
-            class="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[11px] text-foreground/88"
+            class="rounded-md bg-contrast/[0.06] px-1.5 py-0.5 text-[11px] text-foreground/88"
             :title="w.senses?.[0]?.i || ''"
           >
             {{ w.w }}
@@ -235,9 +237,7 @@ function confirmSelection(): void {
     </div>
 
     <!-- Footer CTA -->
-    <div
-      class="flex items-center justify-between gap-3 border-t border-white/[0.08] bg-black/25 px-4 py-3"
-    >
+    <div class="flex items-center justify-between gap-3 border-t border-line bg-well px-4 py-3">
       <div class="text-[11px] text-muted-foreground">
         已选
         <span class="font-mono font-semibold text-foreground">{{ selectedChapters.size }}</span>

@@ -171,7 +171,7 @@ onMounted(() => {
         :class="
           mode === 'off'
             ? 'border-primary/50 bg-primary/18 text-primary'
-            : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+            : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
         "
         @click="selectMode('off')"
       >
@@ -184,7 +184,7 @@ onMounted(() => {
         :class="
           mode === 'webdav'
             ? 'border-primary/50 bg-primary/18 text-primary'
-            : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+            : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
         "
         @click="selectMode('webdav')"
       >
@@ -197,7 +197,7 @@ onMounted(() => {
         :class="
           mode === 'folder'
             ? 'border-emerald-400/50 bg-emerald-500/18 text-emerald-300'
-            : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+            : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
         "
         @click="selectMode('folder')"
       >
@@ -296,7 +296,7 @@ onMounted(() => {
     <!-- Sync Folder Settings -->
     <div v-else-if="mode === 'folder'" class="space-y-2 pt-0.5">
       <div
-        class="rounded-lg border border-white/10 bg-black/20 px-2.5 py-2 font-mono text-[10.5px] break-all text-foreground/85"
+        class="rounded-lg border border-contrast/10 bg-well dark:bg-black/20 px-2.5 py-2 font-mono text-[10.5px] break-all text-foreground/85"
       >
         {{
           config.folderPath || '尚未选择文件夹（建议选 iCloud Drive / OneDrive / Dropbox 下目录）'

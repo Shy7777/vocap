@@ -136,7 +136,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Online fallback toggle -->
-    <div class="flex items-center justify-between gap-3 rounded-lg bg-white/[0.03] px-2.5 py-2">
+    <div class="flex items-center justify-between gap-3 rounded-lg bg-surface px-2.5 py-2">
       <div class="min-w-0">
         <div class="text-xs font-medium text-foreground">在线词典兜底（查后永久缓存）</div>
         <div class="text-[10.5px] leading-snug text-muted-foreground">
@@ -151,7 +151,7 @@ onUnmounted(() => {
     </div>
 
     <!-- MIT ECDICT offline SQLite section -->
-    <div class="space-y-2 rounded-lg border border-white/[0.06] bg-white/[0.025] p-2.5">
+    <div class="space-y-2 rounded-lg border border-line-soft bg-surface p-2.5">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="text-xs font-medium text-foreground">ECDICT 开源离线英汉词典（MIT）</div>

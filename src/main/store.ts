@@ -1,6 +1,7 @@
 import { app, safeStorage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { resolveSkin } from '@shared/skins'
 import type {
   DashboardData,
   ProgressState,
@@ -104,14 +105,14 @@ export const DEFAULT_LOCAL_SYNC: Settings['localSync'] = {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 13,
+  settingsVersion: 14,
+  skin: 'default',
   dataSource: 'cloud',
   fsrsRetention: 0.9,
   fsrsQueueOrder: 'mix',
   onlineDictFallback: true,
   spellHintMode: 'first',
   spellSound: true,
-  theme: 'dark',
   capsuleWordOnly: false,
   walkmanGlobalHotkeys: false,
   checkUpdates: true,
@@ -243,16 +244,23 @@ export class VocapStore {
   }
 
   load(): void {
-    const rawSettings = this.readJson<Partial<Settings>>('settings.json', {})
+    const rawSettings = this.readJson<Partial<Settings> & { theme?: string }>('settings.json', {})
+    const { theme: legacyTheme, ...cleanRaw } = rawSettings
+    const resolvedSkin = cleanRaw.skin
+      ? resolveSkin(cleanRaw.skin)
+      : legacyTheme === 'light'
+        ? 'light'
+        : 'default'
     this.settings = {
       ...DEFAULT_SETTINGS,
-      ...rawSettings,
-      walkman: { ...DEFAULT_WALKMAN, ...(rawSettings.walkman || {}) },
-      dictation: { ...DEFAULT_DICTATION, ...(rawSettings.dictation || {}) },
-      ai: { ...DEFAULT_AI_CONFIG, ...(rawSettings.ai || {}) },
-      tts: { ...DEFAULT_TTS_CONFIG, ...(rawSettings.tts || {}) },
-      keybindings: { ...DEFAULT_KEYBINDINGS, ...(rawSettings.keybindings || {}) },
-      localSync: { ...DEFAULT_LOCAL_SYNC, ...(rawSettings.localSync || {}) }
+      ...cleanRaw,
+      skin: resolvedSkin,
+      walkman: { ...DEFAULT_WALKMAN, ...(cleanRaw.walkman || {}) },
+      dictation: { ...DEFAULT_DICTATION, ...(cleanRaw.dictation || {}) },
+      ai: { ...DEFAULT_AI_CONFIG, ...(cleanRaw.ai || {}) },
+      tts: { ...DEFAULT_TTS_CONFIG, ...(cleanRaw.tts || {}) },
+      keybindings: { ...DEFAULT_KEYBINDINGS, ...(cleanRaw.keybindings || {}) },
+      localSync: { ...DEFAULT_LOCAL_SYNC, ...(cleanRaw.localSync || {}) }
     }
     const ver = Number(rawSettings.settingsVersion ?? 1)
     let migrated = false
@@ -331,9 +339,6 @@ export class VocapStore {
       migrated = true
     }
     if (ver < 13) {
-      if (rawSettings.theme !== 'dark' && rawSettings.theme !== 'light') {
-        this.settings.theme = 'dark'
-      }
       if (typeof rawSettings.capsuleWordOnly !== 'boolean') {
         this.settings.capsuleWordOnly = false
       }
@@ -346,8 +351,12 @@ export class VocapStore {
       this.settings.localSync = { ...DEFAULT_LOCAL_SYNC, ...(rawSettings.localSync || {}) }
       migrated = true
     }
+    if (ver < 14) {
+      this.settings.skin = resolvedSkin
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 13
+      this.settings.settingsVersion = 14
       this.saveSettings()
     }
 

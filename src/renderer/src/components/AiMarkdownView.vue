@@ -63,7 +63,7 @@ function onWordTap(word: string): void {
     <div
       v-for="(sec, sIdx) in sections"
       :key="`${sIdx}-${sec.title}`"
-      class="rounded-xl border border-white/[0.06] bg-white/[0.03]"
+      class="rounded-xl border border-line-soft bg-contrast/[0.03]"
       :class="compact ? 'px-2.5 py-2' : 'px-3 py-2.5'"
     >
       <div v-if="sec.title" class="mb-1 flex items-center justify-between gap-2">
@@ -116,7 +116,7 @@ function onWordTap(word: string): void {
                 </strong>
                 <code
                   v-else-if="run.code"
-                  class="rounded bg-white/10 px-1 py-0.5 font-mono text-[11px] text-primary/95"
+                  class="rounded bg-contrast/10 px-1 py-0.5 font-mono text-[11px] text-primary/95"
                 >
                   <template v-if="interactiveWords && !streaming">
                     <template v-for="(tok, tIdx) in tokenizeClickableWords(run.text)" :key="tIdx">
@@ -185,7 +185,7 @@ function onWordTap(word: string): void {
               </strong>
               <code
                 v-else-if="run.code"
-                class="rounded bg-white/10 px-1 py-0.5 font-mono text-[11px] text-primary/95"
+                class="rounded bg-contrast/10 px-1 py-0.5 font-mono text-[11px] text-primary/95"
               >
                 <template v-if="interactiveWords && !streaming">
                   <template v-for="(tok, tIdx) in tokenizeClickableWords(run.text)" :key="tIdx">

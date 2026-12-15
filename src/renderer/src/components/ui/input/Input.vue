@@ -22,7 +22,7 @@ function onInput(event: Event): void {
     :value="modelValue"
     :class="
       cn(
-        'flex h-8 w-full rounded-lg border border-white/12 bg-white/[0.06] px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground/70 transition-colors focus-visible:outline-none focus-visible:border-primary/60 focus-visible:ring-1 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 select-text',
+        'flex h-8 w-full rounded-lg border border-contrast/12 bg-contrast/[0.06] px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground/70 transition-colors focus-visible:outline-none focus-visible:border-primary/60 focus-visible:ring-1 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 select-text',
         props.class
       )
     "

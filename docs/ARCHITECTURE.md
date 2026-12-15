@@ -41,7 +41,7 @@
 - 本地跨设备同步：`localSyncGetStatus`, `localSyncSetPassword`, `localSyncPickFolder`, `localSyncTestWebdav`, `localSyncNow`
 - 更新检测与 PDF 导出：`appCheckUpdate`, `exportDictationPdf`
 - 通用查词与离线 ECDICT：`dictGetStatus`, `dictDownloadEcdict`, `dictCancelEcdict`, `dictImportEcdictFile`, `dictRemoveEcdict`
-- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onAiStream`, `onOpenAiLookup`, `onDictProgress`
+- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onSelectSkin`, `onAiStream`, `onOpenAiLookup`, `onDictProgress`
 
 ## 4. AI 本地增强层隔离设计
 
@@ -63,3 +63,11 @@
   - `src/main/providers/local/`：纯本地离线底座（`localDb.ts` 基于 `node:sqlite` + WAL、`importer.ts` 多格式解析器、`openCatalog.ts` 社区开源词书按需拉取目录、`localSync.ts` WebDAV / 同步文件夹双向合并引擎、`localProvider.ts`），独立落盘在 `userData/local/vocap.db`，WebDAV 密码经 `safeStorage` 加密保存在 `webdav-secret.enc`（`0600`），并内置共享的零依赖 `src/shared/fsrs.ts`（FSRS-5 间隔重复引擎），主进程持久化计算与渲染层按钮实时预告复用同一套算法。
 - **辅助主进程服务**：`src/main/updateService.ts`（12 小时缓存静默检查 GitHub Releases）与 `src/main/pdfExport.ts`（使用 Electron 内置离屏 `BrowserWindow.webContents.printToPDF` 生成零依赖 A4 默写纸 PDF）。
 - **数据隔离与跨底座复用**：云端与本地的词书、学习进度与每日统计完全隔离存储；AI 精讲（`userData/ai/`）与 TTS 音频缓存（`userData/cache/tts/`）天然跨底座共享。
+
+## 7. 本地皮肤
+
+`src/shared/skins.ts` 定义皮肤选项。设置页和原生菜单共用 `saveSettings`，只更新本机 `settings.json` 的 `skin` 字段。缺失或未知值按 `default` 处理。菜单通过 `onSelectSkin` 通知渲染层，避免重新初始化学习队列。
+
+渲染层将 `data-skin` 设在文档根节点并同步切换 `.dark` 类，让挂载到 `body` 的下拉菜单同步换肤。浅色清透皮肤使用 `assets/light.css`（保留圆润浮窗布局与琥珀色主调），钉钉浅色皮肤使用 `assets/dingtalk.css`（L 型顶栏+侧栏布局与钉钉蓝主调）；两款浅色皮肤均启用浅色原生菜单与高亮度白底不透明度保底，切回默认时恢复系统深色菜单配色。
+
+在有图形桌面的环境中运行 `pnpm test:skins`，可用临时用户目录验证旧配置、切换、重启及恢复默认。

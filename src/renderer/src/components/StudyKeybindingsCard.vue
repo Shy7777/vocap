@@ -140,7 +140,7 @@ onUnmounted(() => {
       <span>存在重复绑定的按键，请修改标黄项以免互相覆盖。</span>
     </div>
 
-    <div class="flex items-center justify-between border-t border-white/[0.06] pt-2">
+    <div class="flex items-center justify-between border-t border-line-soft pt-2">
       <button
         type="button"
         class="flex items-center gap-1 text-[11px] font-medium text-primary hover:text-primary/85 cursor-pointer"
@@ -163,7 +163,7 @@ onUnmounted(() => {
       </Button>
     </div>
 
-    <div v-if="expanded" class="divide-y divide-white/[0.05] border-t border-white/[0.06] pt-1">
+    <div v-if="expanded" class="divide-y divide-contrast/[0.05] border-t border-line-soft pt-1">
       <div
         v-for="item in STUDY_KEY_ACTIONS"
         :key="item.action"
@@ -183,8 +183,8 @@ onUnmounted(() => {
                 : conflicts[item.action]
                   ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
                   : kb[item.action]
-                    ? 'border-white/12 bg-white/[0.05] text-foreground hover:border-primary/45'
-                    : 'border-dashed border-white/10 bg-transparent text-muted-foreground hover:border-white/25'
+                    ? 'border-contrast/12 bg-contrast/[0.05] text-foreground hover:border-primary/45'
+                    : 'border-dashed border-contrast/10 bg-transparent text-muted-foreground hover:border-contrast/25'
             "
             :data-keybind-action="item.action"
             title="点击后直接按键盘录制（支持 Alt+键，Esc 取消）"
@@ -199,7 +199,7 @@ onUnmounted(() => {
           <button
             v-if="kb[item.action]"
             type="button"
-            class="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-white/10 hover:text-foreground cursor-pointer"
+            class="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-contrast/10 hover:text-foreground cursor-pointer"
             title="清空该快捷键"
             @click="clearAction(item.action)"
           >

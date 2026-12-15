@@ -26,7 +26,7 @@ function onClick(): void {
     v-bind="forwarded"
     :class="
       cn(
-        'inline-flex items-center justify-center whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-white/[0.13] data-[state=active]:text-foreground data-[state=active]:shadow-sm hover:text-foreground/85',
+        'inline-flex items-center justify-center whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-contrast/[0.13] data-[state=active]:text-foreground data-[state=active]:shadow-sm hover:text-foreground/85',
         props.class
       )
     "

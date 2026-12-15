@@ -480,7 +480,7 @@ async function clearTtsCache(): Promise<void> {
 
         <div
           v-if="!isLocalOpenAi"
-          class="flex items-center justify-between rounded-lg bg-white/[0.03] px-2.5 py-2"
+          class="flex items-center justify-between rounded-lg bg-contrast/[0.03] px-2.5 py-2"
         >
           <div class="pr-2">
             <div class="text-xs font-medium text-foreground">复用「AI」标签页的 API Key</div>
@@ -703,7 +703,7 @@ async function clearTtsCache(): Promise<void> {
             v-model="customHeaders"
             rows="3"
             spellcheck="false"
-            class="lexis-scroll w-full resize-none rounded-lg border border-white/10 bg-black/25 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground outline-none focus:border-primary/50"
+            class="lexis-scroll w-full resize-none rounded-lg border border-contrast/10 bg-well px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground outline-none focus:border-primary/50"
             @blur="commitFields"
           />
         </div>
@@ -718,7 +718,7 @@ async function clearTtsCache(): Promise<void> {
             v-model="customBody"
             rows="4"
             spellcheck="false"
-            class="lexis-scroll w-full resize-none rounded-lg border border-white/10 bg-black/25 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground outline-none focus:border-primary/50"
+            class="lexis-scroll w-full resize-none rounded-lg border border-contrast/10 bg-well px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground outline-none focus:border-primary/50"
             @blur="commitFields"
           />
           <p class="text-[10px] text-muted-foreground">
@@ -756,9 +756,9 @@ async function clearTtsCache(): Promise<void> {
       </template>
 
       <!-- Live Preview Bar -->
-      <div class="space-y-2 border-t border-white/[0.06] pt-2.5">
+      <div class="space-y-2 border-t border-line-soft pt-2.5">
         <div class="flex items-center gap-1.5">
-          <div class="flex rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
+          <div class="flex rounded-lg border border-contrast/10 bg-contrast/[0.03] p-0.5">
             <button
               v-for="opt in [
                 { v: 'US' as TtsLang, label: '美音' },
@@ -816,7 +816,7 @@ async function clearTtsCache(): Promise<void> {
     </Card>
 
     <!-- Fallback & Scope Switches -->
-    <Card class="divide-y divide-white/[0.06] overflow-hidden">
+    <Card class="divide-y divide-line-soft overflow-hidden">
       <div v-if="config.mode !== 'edge'" class="space-y-2 px-3 py-2.5">
         <div class="flex items-center justify-between gap-2">
           <div>

@@ -12,6 +12,7 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck": "pnpm run typecheck:node && pnpm run typecheck:web",
+    "test:skins": "pnpm run build && node src/tests/skins.mjs",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "dev:clean": "env -u ELECTRON_RUN_AS_NODE electron-vite dev",

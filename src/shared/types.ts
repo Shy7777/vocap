@@ -1,3 +1,5 @@
+import type { Skin } from './skins'
+
 export interface WordSense {
   p: string
   i: string
@@ -353,7 +355,6 @@ export interface StudyKeybindings {
 }
 
 export type DataSourceMode = 'cloud' | 'local'
-export type AppThemeMode = 'dark' | 'light'
 export type LocalSyncMode = 'off' | 'webdav' | 'folder'
 
 export interface OpenWordBookItem {
@@ -469,13 +470,13 @@ export interface ImportWordbookResult {
 
 export interface Settings {
   settingsVersion?: number
+  skin: Skin
   dataSource: DataSourceMode
   fsrsRetention: number
   fsrsQueueOrder: FsrsQueueOrder
   onlineDictFallback: boolean
   spellHintMode: SpellHintMode
   spellSound: boolean
-  theme: AppThemeMode
   capsuleWordOnly: boolean
   walkmanGlobalHotkeys: boolean
   checkUpdates: boolean
@@ -948,6 +949,7 @@ export interface LexisApi {
   onPause: (fn: (paused: boolean) => void) => () => void
   onWalkmanCmd: (fn: (cmd: 'toggle' | 'next' | 'prev') => void) => () => void
   onOpenSettings: (fn: () => void) => () => void
+  onSelectSkin: (fn: (skin: Skin) => void) => () => void
   onAiStream: (fn: (ev: AiStreamEvent) => void) => () => void
   onOpenAiLookup: (fn: (text: string) => void) => () => void
   onDictProgress: (fn: (ev: EcdictProgressEvent) => void) => () => void

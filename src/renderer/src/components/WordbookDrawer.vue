@@ -478,7 +478,7 @@ onUnmounted(() => {
     <template v-else>
       <!-- Header (§4.1) -->
       <div
-        class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-3 cursor-grab active:cursor-grabbing"
+        class="lexis-topbar flex items-center justify-between border-b border-line px-3.5 py-3 cursor-grab active:cursor-grabbing"
         @mousedown="onHeaderMouseDown"
       >
         <div class="flex min-w-0 items-center gap-1.5">
@@ -518,7 +518,7 @@ onUnmounted(() => {
       </div>
 
       <!-- 5 Official Status Tabs (§4.2) -->
-      <div class="grid grid-cols-5 border-b border-white/[0.07] bg-black/15 px-2 pt-1">
+      <div class="grid grid-cols-5 border-b border-contrast/[0.07] bg-toolbar px-2 pt-1">
         <button
           v-for="t in tabsMeta"
           :key="t.key"
@@ -538,8 +538,8 @@ onUnmounted(() => {
       </div>
 
       <!-- Optional Search Bar -->
-      <div v-if="searchOpen" class="border-b border-white/[0.06] px-3.5 py-2">
-        <div class="relative">
+      <div v-if="searchOpen" class="border-b border-line-soft px-3.5 py-2">
+        <div class="lexis-search relative">
           <Search
             class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
           />
@@ -554,7 +554,7 @@ onUnmounted(() => {
       <!-- Contextual Filter Bar (按单元筛选 / 按日期筛选) -->
       <div
         v-if="activeTab === 'all' || activeTab === 'unlearned'"
-        class="flex items-center justify-between gap-2 border-b border-white/[0.05] px-3.5 py-1.5 text-[11px]"
+        class="flex items-center justify-between gap-2 border-b border-contrast/[0.05] px-3.5 py-1.5 text-[11px]"
       >
         <span class="text-muted-foreground">
           {{
@@ -588,7 +588,7 @@ onUnmounted(() => {
 
       <div
         v-else-if="activeTab === 'reviewing' && availableReviewDates.length"
-        class="flex items-center gap-1 overflow-x-auto border-b border-white/[0.05] px-3.5 py-1.5"
+        class="flex items-center gap-1 overflow-x-auto border-b border-contrast/[0.05] px-3.5 py-1.5"
       >
         <CalendarDays class="mr-0.5 h-3.5 w-3.5 text-primary shrink-0" />
         <Button
@@ -640,12 +640,12 @@ onUnmounted(() => {
           <div
             v-for="group in displayGroups"
             :key="group.key"
-            class="overflow-hidden rounded-xl border border-white/[0.06] bg-white/[0.02]"
+            class="lexis-word-group overflow-hidden rounded-xl border border-line-soft bg-contrast/[0.02]"
           >
             <!-- Group Header -->
             <button
               type="button"
-              class="flex w-full items-center justify-between bg-white/[0.03] px-3 py-2 text-left text-xs transition-colors hover:bg-white/[0.05] cursor-pointer"
+              class="flex w-full items-center justify-between bg-contrast/[0.03] px-3 py-2 text-left text-xs transition-colors hover:bg-contrast/[0.05] cursor-pointer"
               @click="toggleGroup(group.key)"
             >
               <div class="flex items-center gap-1.5">
@@ -662,16 +662,17 @@ onUnmounted(() => {
             </button>
 
             <!-- Words in Group -->
-            <div v-if="isGroupExpanded(group.key)" class="divide-y divide-white/[0.05]">
+            <div v-if="isGroupExpanded(group.key)" class="divide-y divide-contrast/[0.05]">
               <div
                 v-for="w in group.words"
                 :key="w.id"
-                class="px-3 py-2 transition-colors hover:bg-white/[0.03]"
+                class="lexis-word-row px-3 py-2 transition-colors hover:bg-contrast/[0.03]"
               >
                 <div class="flex items-center justify-between gap-2">
                   <button
                     type="button"
                     class="flex min-w-0 flex-1 items-baseline gap-2 text-left cursor-pointer"
+                    :aria-expanded="isRowExpanded(w.id)"
                     @click="toggleWordRow(w)"
                   >
                     <span class="text-[13.5px] font-semibold text-foreground">{{ w.w }}</span>
@@ -686,7 +687,7 @@ onUnmounted(() => {
                   <div class="flex items-center gap-0.5 shrink-0">
                     <button
                       type="button"
-                      class="rounded-md p-1 text-muted-foreground hover:bg-white/[0.06] hover:text-primary cursor-pointer"
+                      class="rounded-md p-1 text-muted-foreground hover:bg-contrast/[0.06] hover:text-primary cursor-pointer"
                       title="播放发音"
                       @click="audio.playWord(w, accent)"
                     >
@@ -694,7 +695,7 @@ onUnmounted(() => {
                     </button>
                     <button
                       type="button"
-                      class="rounded-md p-1 transition-colors hover:bg-white/[0.06] cursor-pointer"
+                      class="rounded-md p-1 transition-colors hover:bg-contrast/[0.06] cursor-pointer"
                       :class="
                         isFav(w.id) ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
                       "
@@ -730,7 +731,7 @@ onUnmounted(() => {
 
       <!-- Bottom Floating Toolbar (§4.4) -->
       <div
-        class="flex items-center justify-between gap-2 border-t border-white/[0.08] bg-black/25 px-3.5 py-2.5"
+        class="flex items-center justify-between gap-2 border-t border-line bg-well px-3.5 py-2.5"
       >
         <span class="font-mono text-[11px] text-muted-foreground tabular-nums">
           当前 {{ currentFilteredWordIds.length }} 词
@@ -775,12 +776,12 @@ onUnmounted(() => {
       <!-- Printable PDF Worksheet Options Sheet -->
       <div
         v-if="pdfSheetOpen"
-        class="absolute inset-0 z-30 flex flex-col justify-end bg-black/55 backdrop-blur-[1px]"
+        class="absolute inset-0 z-30 flex flex-col justify-end bg-scrim backdrop-blur-[1px]"
         @click.self="pdfSheetOpen = false"
       >
         <div
           data-sheet="wordbook-pdf-options"
-          class="space-y-3 rounded-t-2xl border-t border-white/15 bg-popover p-4 shadow-2xl"
+          class="space-y-3 rounded-t-2xl border-t border-contrast/15 bg-sheet dark:bg-[#151822] p-4 shadow-2xl"
         >
           <div class="flex items-center justify-between">
             <span class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
@@ -807,7 +808,7 @@ onUnmounted(() => {
                 :class="
                   pdfLimit === n
                     ? 'border-primary/50 bg-primary/18 text-primary'
-                    : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+                    : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
                 "
                 @click="pdfLimit = n"
               >
@@ -816,7 +817,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <Card class="divide-y divide-white/[0.06] overflow-hidden">
+          <Card class="divide-y divide-line-soft overflow-hidden">
             <div class="flex items-center justify-between px-3 py-2">
               <div>
                 <div class="text-xs font-medium text-foreground">显示音标提示</div>

@@ -288,7 +288,7 @@ onUnmounted(() => {
   >
     <!-- Header -->
     <div
-      class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-3 cursor-grab active:cursor-grabbing"
+      class="lexis-topbar flex items-center justify-between border-b border-line px-3.5 py-3 cursor-grab active:cursor-grabbing"
       @mousedown="onHeaderMouseDown"
     >
       <div class="flex items-center gap-1.5 min-w-0">
@@ -339,7 +339,7 @@ onUnmounted(() => {
           rows="3"
           data-act="ai-lookup-input"
           placeholder="粘贴或输入英文单词、长难句、文档段落或报错信息…"
-          class="lexis-scroll w-full resize-none rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
+          class="lexis-scroll w-full resize-none rounded-lg border border-contrast/10 bg-well dark:bg-black/30 px-2.5 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
           @keydown.meta.enter="runLookup"
           @keydown.ctrl.enter="runLookup"
         />
@@ -377,9 +377,10 @@ onUnmounted(() => {
         </div>
         <p class="text-[10.5px] text-muted-foreground">
           快捷方式：任意软件复制英文后按
-          <kbd class="rounded bg-white/10 px-1 py-0.5 font-mono text-[10px] text-foreground/85">{{
-            isMac ? '⌘⇧E' : 'Ctrl+Shift+E'
-          }}</kbd>
+          <kbd
+            class="rounded bg-contrast/10 px-1 py-0.5 font-mono text-[10px] text-foreground/85"
+            >{{ isMac ? '⌘⇧E' : 'Ctrl+Shift+E' }}</kbd
+          >
           免 AI 秒查 ECDICT / 有道并一键加入本地 FSRS 生词本。
         </p>
       </Card>
@@ -425,7 +426,7 @@ onUnmounted(() => {
               </button>
               <button
                 type="button"
-                class="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
+                class="inline-flex items-center gap-1 rounded-md border border-contrast/12 bg-surface px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
                 @click="
                   audio.speak(
                     instantResult.query,
@@ -512,7 +513,7 @@ onUnmounted(() => {
       <!-- Hint to optionally enable AI when off -->
       <Card
         v-if="!aiEnabled"
-        class="flex items-center justify-between gap-2 border-white/[0.08] bg-white/[0.025] px-3 py-2.5"
+        class="flex items-center justify-between gap-2 border-line bg-surface px-3 py-2.5"
       >
         <div class="min-w-0 text-[11px] text-muted-foreground">
           当前为<span class="font-medium text-foreground">免 AI 极速词典模式</span
@@ -576,7 +577,7 @@ onUnmounted(() => {
           <div
             v-for="item in lastResult.extractedWords"
             :key="item.word"
-            class="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-2"
+            class="flex items-center justify-between gap-2 rounded-lg border border-line bg-well px-2.5 py-2"
           >
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
@@ -678,7 +679,7 @@ onUnmounted(() => {
       <div class="lexis-scroll min-h-0 flex-1 space-y-2 overflow-y-auto">
         <div
           v-if="!filteredNotebook.length"
-          class="rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-10 text-center text-xs text-muted-foreground"
+          class="rounded-xl border border-line-soft bg-contrast/[0.03] px-4 py-10 text-center text-xs text-muted-foreground"
         >
           {{
             notebook.length
@@ -690,7 +691,7 @@ onUnmounted(() => {
         <Card
           v-for="item in filteredNotebook"
           :key="item.id"
-          class="space-y-1.5 p-3 hover:border-white/15"
+          class="space-y-1.5 p-3 hover:border-contrast/15"
         >
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0 flex-1">
@@ -719,7 +720,7 @@ onUnmounted(() => {
           </div>
           <p
             v-if="item.contextSentence"
-            class="rounded-md bg-black/25 px-2 py-1.5 text-[11px] leading-relaxed text-muted-foreground"
+            class="rounded-md bg-well px-2 py-1.5 text-[11px] leading-relaxed text-muted-foreground"
           >
             {{ item.contextSentence }}
           </p>

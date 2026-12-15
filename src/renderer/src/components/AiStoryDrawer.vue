@@ -382,7 +382,7 @@ onUnmounted(() => {
   >
     <!-- Header -->
     <div
-      class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-3 cursor-grab active:cursor-grabbing"
+      class="lexis-topbar flex items-center justify-between border-b border-line px-3.5 py-3 cursor-grab active:cursor-grabbing"
       @mousedown="onHeaderMouseDown"
     >
       <div class="flex items-center gap-1.5 min-w-0">
@@ -466,7 +466,7 @@ onUnmounted(() => {
             :class="
               source === opt.value
                 ? 'border-primary/50 bg-primary/18 text-primary font-medium'
-                : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+                : 'border-contrast/10 bg-contrast/[0.03] text-muted-foreground hover:text-foreground'
             "
             @click="source = opt.value"
           >
@@ -484,13 +484,13 @@ onUnmounted(() => {
             :class="
               style === st.value
                 ? 'border-primary/45 bg-primary/15 text-primary'
-                : 'border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:text-foreground'
+                : 'border-line bg-contrast/[0.03] text-muted-foreground hover:text-foreground'
             "
             @click="style = st.value"
           >
             {{ st.label }}
           </button>
-          <span class="mx-0.5 text-white/15">|</span>
+          <span class="mx-0.5 text-contrast/15">|</span>
           <button
             v-for="lv in LEVEL_OPTIONS"
             :key="lv.value"
@@ -499,7 +499,7 @@ onUnmounted(() => {
             :class="
               level === lv.value
                 ? 'border-sky-400/45 bg-sky-500/15 text-sky-300'
-                : 'border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:text-foreground'
+                : 'border-line bg-contrast/[0.03] text-muted-foreground hover:text-foreground'
             "
             @click="level = lv.value"
           >
@@ -512,7 +512,7 @@ onUnmounted(() => {
           <span
             v-for="w in selectedWords"
             :key="w.id"
-            class="rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/85"
+            class="rounded bg-contrast/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-foreground/85"
           >
             {{ w.w }}
           </span>
@@ -629,7 +629,7 @@ onUnmounted(() => {
         </div>
         <p
           v-else
-          class="rounded-lg bg-white/[0.03] px-3 py-4 text-center text-xs text-muted-foreground"
+          class="rounded-lg bg-contrast/[0.03] px-3 py-4 text-center text-xs text-muted-foreground"
         >
           该条历史短文未能解析出英文正文，请点击上方按钮重新生成。
         </p>
@@ -639,7 +639,7 @@ onUnmounted(() => {
         <!-- Chinese Translation -->
         <div
           v-if="showZh && chineseParagraphs.length"
-          class="space-y-1.5 border-t border-white/[0.08] pt-2.5 text-xs leading-relaxed text-muted-foreground"
+          class="space-y-1.5 border-t border-line pt-2.5 text-xs leading-relaxed text-muted-foreground"
         >
           <p v-for="(para, idx) in chineseParagraphs" :key="idx">{{ para }}</p>
         </div>

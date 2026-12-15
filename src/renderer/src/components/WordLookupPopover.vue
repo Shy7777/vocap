@@ -57,7 +57,7 @@ async function addToLocalNotebook(): Promise<void> {
   <Card
     v-if="lookedUp"
     data-panel="word-lookup-popover"
-    class="sticky bottom-0 z-10 border-primary/35 bg-popover/96 p-3 shadow-xl backdrop-blur-md"
+    class="lexis-popover sticky bottom-0 z-10 border-primary/35 bg-popover/96 p-3 shadow-xl backdrop-blur-md"
   >
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0 flex-1">
@@ -80,7 +80,7 @@ async function addToLocalNotebook(): Promise<void> {
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
+            class="inline-flex items-center gap-1 rounded-md border border-contrast/12 bg-contrast/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
             @click="emit('speak', lookedUp.query, `tap-us:${lookedUp.query}`, lookedUp.lemma, 'US')"
           >
             <span>美</span>
@@ -89,7 +89,7 @@ async function addToLocalNotebook(): Promise<void> {
           <span
             v-if="lookedUp.source"
             data-lookup-source="true"
-            class="rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-muted-foreground/85"
+            class="rounded bg-contrast/[0.06] px-1.5 py-0.5 text-[9.5px] text-muted-foreground/85"
           >
             {{ SOURCE_LABELS[lookedUp.source] }}
           </span>
@@ -101,7 +101,7 @@ async function addToLocalNotebook(): Promise<void> {
             :class="
               savedState !== 'idle'
                 ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
-                : 'border-white/12 bg-white/[0.05] text-muted-foreground hover:border-primary/40 hover:text-primary'
+                : 'border-contrast/12 bg-contrast/[0.05] text-muted-foreground hover:border-primary/40 hover:text-primary'
             "
             title="加入本地 FSRS 生词本（随时切换本地模式复习）"
             @click="addToLocalNotebook"

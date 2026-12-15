@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import './light.css';
+@import './dingtalk.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -23,6 +25,17 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-contrast: var(--contrast);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-surface: var(--surface);
+  --color-item-hover: var(--item-hover);
+  --color-toolbar: var(--toolbar);
+  --color-footer: var(--footer);
+  --color-well: var(--well);
+  --color-sheet: var(--sheet);
+  --color-scrim: var(--scrim);
+  --color-progress-end: var(--progress-end);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -51,31 +64,27 @@
   --border: rgba(255, 255, 255, 0.09);
   --input: rgba(255, 255, 255, 0.1);
   --ring: rgba(255, 159, 46, 0.45);
+  --contrast: #fff;
+  --line: rgb(255 255 255 / 8%);
+  --line-soft: rgb(255 255 255 / 6%);
+  --surface: rgb(255 255 255 / 4%);
+  --item-hover: rgb(255 255 255 / 4%);
+  --toolbar: rgb(0 0 0 / 15%);
+  --footer: rgb(0 0 0 / 20%);
+  --well: rgb(0 0 0 / 25%);
+  --sheet: #14161e;
+  --scrim: rgb(0 0 0 / 55%);
+  --progress-end: #ffbe5c;
+  --glow: 255, 159, 46;
+  --chart-learn: #f59e0b;
+  --chart-review: #a78bfa;
+  --chart-label: rgb(255 255 255 / 45%);
+  --chart-value: rgb(255 255 255 / 78%);
+  --chart-axis: rgb(255 255 255 / 38%);
+  --chart-guide: rgb(255 255 255 / 4.5%);
+  --chart-guide-selected: rgb(255 255 255 / 11%);
+  --chart-trend: rgb(148 163 184 / 58%);
   --radius: 0.75rem;
-}
-
-/* Light Frosted Glass Theme */
-html.theme-light {
-  color-scheme: light;
-  --background: #f4f6fb;
-  --foreground: #141720;
-  --card: rgba(255, 255, 255, 0.8);
-  --card-foreground: #141720;
-  --popover: #ffffff;
-  --popover-foreground: #141720;
-  --primary: #d97706;
-  --primary-foreground: #ffffff;
-  --secondary: rgba(15, 23, 42, 0.06);
-  --secondary-foreground: #1e293b;
-  --muted: rgba(15, 23, 42, 0.045);
-  --muted-foreground: rgba(15, 23, 42, 0.6);
-  --accent: rgba(217, 119, 6, 0.14);
-  --accent-foreground: #b45309;
-  --destructive: #dc2626;
-  --destructive-foreground: #ffffff;
-  --border: rgba(15, 23, 42, 0.1);
-  --input: rgba(15, 23, 42, 0.12);
-  --ring: rgba(217, 119, 6, 0.4);
 }
 
 @layer base {
@@ -123,7 +132,7 @@ html.theme-light {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-/* Toast tones (dark default + crisp light override below) */
+/* Toast tones (dark default + crisp light override for all light skins) */
 .lexis-toast-success {
   border-color: rgba(16, 185, 129, 0.4);
   background: rgba(16, 35, 27, 0.95);
@@ -148,123 +157,28 @@ html.theme-light {
   color: #f4f4f6;
 }
 
-/* Light surfaces with high-luminance opacity floor so text never turns muddy over dark desktops */
-html.theme-light .lexis-capsule-surface {
-  background: rgba(255, 255, 255, calc(0.72 + var(--lexis-capsule-alpha, 0.82) * 0.27));
-  border: 1px solid rgba(15, 23, 42, 0.16);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 4px 16px rgba(15, 23, 42, 0.14);
-}
-
-html.theme-light .lexis-card-surface,
-html.theme-light .lexis-drawer-surface {
-  background: rgba(255, 255, 255, calc(0.76 + var(--lexis-card-alpha, 0.92) * 0.23));
-  border: 1px solid rgba(15, 23, 42, 0.15);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 12px 32px rgba(15, 23, 42, 0.14);
-}
-
-html.theme-light .lexis-toast-success {
+:root:not(.dark) .lexis-toast-success {
   border-color: rgba(5, 150, 105, 0.35);
   background: rgba(236, 253, 245, 0.98);
   color: #065f46;
 }
 
-html.theme-light .lexis-toast-warning {
+:root:not(.dark) .lexis-toast-warning {
   border-color: rgba(217, 119, 6, 0.35);
   background: rgba(255, 251, 235, 0.98);
   color: #92400e;
 }
 
-html.theme-light .lexis-toast-error {
+:root:not(.dark) .lexis-toast-error {
   border-color: rgba(225, 29, 72, 0.35);
   background: rgba(255, 241, 242, 0.98);
   color: #9f1239;
 }
 
-html.theme-light .lexis-toast-default {
+:root:not(.dark) .lexis-toast-default {
   border-color: rgba(15, 23, 42, 0.14);
   background: rgba(255, 255, 255, 0.98);
   color: #141720;
-}
-
-html.theme-light [class*='border-white/'] {
-  border-color: rgba(15, 23, 42, 0.11) !important;
-}
-
-html.theme-light [class*='divide-white/'] > :not(:last-child) {
-  border-color: rgba(15, 23, 42, 0.08) !important;
-}
-
-html.theme-light [class*='bg-white/[0.0'] {
-  background-color: rgba(15, 23, 42, 0.045) !important;
-}
-
-html.theme-light [class*='bg-white/1']:not([role='switch']) {
-  background-color: rgba(15, 23, 42, 0.08) !important;
-}
-
-html.theme-light [role='switch'][data-state='checked'] {
-  background-color: var(--primary) !important;
-}
-
-html.theme-light [role='switch'][data-state='unchecked'] {
-  background-color: rgba(15, 23, 42, 0.18) !important;
-}
-
-/* Subtle inner surface dark tints -> light surface tints */
-html.theme-light [class*='bg-black/1'],
-html.theme-light [class*='bg-black/2'],
-html.theme-light [class*='bg-black/3'] {
-  background-color: rgba(15, 23, 42, 0.045) !important;
-}
-
-/* Modal / bottom-sheet backdrop scrims stay properly dimmed in light mode */
-html.theme-light [class*='bg-black/5'],
-html.theme-light [class*='bg-black/6'] {
-  background-color: rgba(15, 23, 42, 0.3) !important;
-}
-
-html.theme-light [class*='text-white/'] {
-  color: rgba(15, 23, 42, 0.78) !important;
-}
-
-html.theme-light [class*='text-emerald-300'],
-html.theme-light [class*='text-emerald-400'] {
-  color: #047857 !important;
-}
-
-html.theme-light [class*='text-amber-200'],
-html.theme-light [class*='text-amber-300'] {
-  color: #b45309 !important;
-}
-
-html.theme-light [class*='text-rose-200'],
-html.theme-light [class*='text-rose-300'],
-html.theme-light [class*='text-rose-400'] {
-  color: #be123c !important;
-}
-
-html.theme-light [class*='text-sky-200'],
-html.theme-light [class*='text-sky-300'],
-html.theme-light [class*='text-sky-400'] {
-  color: #0369a1 !important;
-}
-
-html.theme-light [class*='text-violet-300'] {
-  color: #6d28d9 !important;
-}
-
-html.theme-light *::-webkit-scrollbar-thumb,
-html.theme-light .lexis-scroll::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.16);
-}
-
-html.theme-light *::-webkit-scrollbar-thumb:hover,
-html.theme-light .lexis-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(15, 23, 42, 0.3);
 }
 
 *::-webkit-scrollbar,

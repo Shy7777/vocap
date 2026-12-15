@@ -19,7 +19,7 @@ defineProps<{
   >
     <div
       v-if="visible"
-      class="pointer-events-none fixed bottom-16 left-1/2 z-50 max-w-[calc(100%-24px)] -translate-x-1/2 break-all rounded-xl border px-3.5 py-1.5 text-center text-xs font-medium leading-snug shadow-xl backdrop-blur-md"
+      class="lexis-popover pointer-events-none fixed bottom-16 left-1/2 z-50 max-w-[calc(100%-24px)] -translate-x-1/2 break-all rounded-xl border px-3.5 py-1.5 text-center text-xs font-medium leading-snug shadow-xl backdrop-blur-md"
       :class="
         tone === 'success'
           ? 'lexis-toast-success'
