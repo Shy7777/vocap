@@ -36,7 +36,7 @@ withDefaults(
         <div class="absolute inset-3 rounded-full border border-white/[0.06]" />
         <div class="absolute inset-6 rounded-full border border-white/[0.06]" />
         <div class="absolute inset-9 rounded-full border border-white/[0.07]" />
-        <!-- Center amber label -->
+        <!-- Center label -->
         <div
           class="flex h-14 w-14 items-center justify-center rounded-full border border-primary/40 bg-gradient-to-br from-primary/35 to-primary/15 shadow-inner"
         >
@@ -55,8 +55,8 @@ withDefaults(
           class="h-2 w-2 rounded-full transition-all duration-200"
           :class="
             n <= filledDots
-              ? 'bg-primary shadow-[0_0_8px_rgba(255,159,46,0.8)] scale-110'
-              : 'bg-white/18'
+              ? 'bg-primary shadow-[0_0_8px_rgba(var(--glow),0.8)] scale-110'
+              : 'bg-contrast/18'
           "
         />
       </div>

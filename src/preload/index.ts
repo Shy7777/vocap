@@ -72,7 +72,8 @@ const api: LexisApi = {
   onPause: (fn: (paused: boolean) => void) => subscribe<boolean>('pause', fn),
   onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) =>
     subscribe<'toggle' | 'next'>('walkman-cmd', fn),
-  onOpenSettings: (fn: () => void) => subscribe<void>('open-settings', fn)
+  onOpenSettings: (fn: () => void) => subscribe<void>('open-settings', fn),
+  onSelectSkin: (fn) => subscribe<Settings['skin']>('select-skin', fn)
 }
 
 contextBridge.exposeInMainWorld('api', api)

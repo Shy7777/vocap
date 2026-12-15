@@ -906,6 +906,7 @@ export function useLexisApp() {
   let offPause: (() => void) | null = null
   let offWalkmanCmd: (() => void) | null = null
   let offOpenSettings: (() => void) | null = null
+  let offSelectSkin: (() => void) | null = null
 
   onMounted(async () => {
     offInit = window.api.onInit((st) => {
@@ -941,6 +942,9 @@ export function useLexisApp() {
     })
     offOpenSettings = window.api.onOpenSettings(() => {
       openDrawer('settings')
+    })
+    offSelectSkin = window.api.onSelectSkin((skin) => {
+      if (state.value?.settings.skin !== skin) void saveSettings({ skin })
     })
 
     state.value = await window.api.getState()
@@ -990,6 +994,7 @@ export function useLexisApp() {
     offPause?.()
     offWalkmanCmd?.()
     offOpenSettings?.()
+    offSelectSkin?.()
     window.removeEventListener('keydown', handleKeydown)
     if (rotateTimer) clearInterval(rotateTimer)
     if (durationTimer) clearInterval(durationTimer)

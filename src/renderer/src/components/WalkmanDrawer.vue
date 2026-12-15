@@ -176,7 +176,7 @@ onUnmounted(() => {
   <div class="lexis-drawer-surface fixed inset-0 z-30 flex flex-col overflow-hidden rounded-[22px]">
     <!-- Header (draggable empty area) -->
     <div
-      class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-2.5 cursor-grab active:cursor-grabbing"
+      class="lexis-topbar flex items-center justify-between border-b border-line px-3.5 py-2.5 cursor-grab active:cursor-grabbing"
       @mousedown="onHeaderMouseDown"
     >
       <div class="flex min-w-0 items-center gap-1.5">
@@ -248,7 +248,7 @@ onUnmounted(() => {
     <!-- Playlist source bar (when not custom) -->
     <div
       v-if="source !== 'custom'"
-      class="flex flex-wrap items-center gap-1 border-b border-white/[0.05] px-4 py-1.5"
+      class="flex flex-wrap items-center gap-1 border-b border-contrast/[0.05] px-4 py-1.5"
     >
       <Button
         :variant="source === 'today' ? 'default' : 'outline'"
@@ -284,10 +284,8 @@ onUnmounted(() => {
     </div>
 
     <!-- Direct 3-Mode Segmented Switcher (instant switch, live restarts current word if playing) -->
-    <div class="border-b border-white/[0.06] bg-black/15 px-4 py-2 space-y-1.5">
-      <div
-        class="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.04] p-0.5 border border-white/[0.06]"
-      >
+    <div class="border-b border-line-soft bg-toolbar px-4 py-2 space-y-1.5">
+      <div class="grid grid-cols-3 gap-1 rounded-xl bg-surface p-0.5 border border-line-soft">
         <button
           v-for="m in ['basic', 'advanced', 'fast'] as WalkmanMode[]"
           :key="m"
@@ -314,14 +312,14 @@ onUnmounted(() => {
               :class="
                 st.active
                   ? 'bg-primary/20 text-primary font-semibold'
-                  : 'bg-white/[0.04] text-muted-foreground'
+                  : 'bg-surface text-muted-foreground'
               "
             >
               {{ st.label }}
             </span>
             <ChevronRight
               v-if="idx < pipelineSteps.length - 1"
-              class="h-2.5 w-2.5 text-white/25 shrink-0"
+              class="h-2.5 w-2.5 text-contrast/25 shrink-0"
             />
           </template>
         </div>
@@ -382,7 +380,7 @@ onUnmounted(() => {
                     class="transition-all duration-150"
                     :class="
                       stage === 'spell' && activeLetterIdx === i
-                        ? 'scale-110 text-primary drop-shadow-[0_0_8px_rgba(255,159,46,0.85)]'
+                        ? 'scale-110 text-primary drop-shadow-[0_0_8px_rgba(var(--glow),0.85)]'
                         : stage === 'spell' && activeLetterIdx > i
                           ? 'text-primary/80'
                           : stage === 'normal' || stage === 'slow' || stage === 'repeat'
@@ -481,9 +479,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Bottom Official Transport Bar -->
-    <div
-      class="flex items-center justify-between border-t border-white/[0.08] bg-black/25 px-4 py-2.5"
-    >
+    <div class="flex items-center justify-between border-t border-line bg-well px-4 py-2.5">
       <Button
         variant="ghost"
         size="icon"
@@ -542,14 +538,14 @@ onUnmounted(() => {
     <!-- Full-drawer Modal Backdrop for Sub-panels (blocks competing bottom Play button + click-outside closes) -->
     <div
       v-if="activeSubPanel !== 'none'"
-      class="absolute inset-0 z-40 flex flex-col justify-end bg-black/55 backdrop-blur-[1.5px]"
+      class="absolute inset-0 z-40 flex flex-col justify-end bg-scrim backdrop-blur-[1.5px]"
       data-act="walkman-backdrop"
       @click.self="closeSubPanel"
     >
       <!-- Sub-panel: Play Settings Sheet -->
       <div
         v-if="activeSubPanel === 'settings'"
-        class="max-h-[82%] overflow-y-auto lexis-scroll rounded-t-2xl border-t border-white/15 bg-[#14161e] p-4 shadow-2xl space-y-3"
+        class="max-h-[82%] overflow-y-auto lexis-scroll rounded-t-2xl border-t border-contrast/15 bg-sheet p-4 shadow-2xl space-y-3"
       >
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold text-foreground">随身听播放设置</span>
@@ -568,7 +564,7 @@ onUnmounted(() => {
             :class="
               config.mode === m
                 ? 'border-primary/60 bg-primary/15 text-foreground'
-                : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:border-white/20'
+                : 'border-contrast/10 bg-contrast/[0.03] text-muted-foreground hover:border-contrast/20'
             "
             @click="switchMode(m)"
           >
@@ -579,7 +575,7 @@ onUnmounted(() => {
 
         <!-- Fixed min-height wrapper prevents vertical bounce when switching between the 3 modes -->
         <div class="min-h-[164px]">
-          <Card v-if="config.mode === 'basic'" class="divide-y divide-white/[0.06]">
+          <Card v-if="config.mode === 'basic'" class="divide-y divide-line-soft">
             <div class="flex items-center justify-between px-3 py-2.5 text-xs">
               <span>单词拼读（官方四语调女声）</span>
               <Switch
@@ -596,7 +592,7 @@ onUnmounted(() => {
             </div>
           </Card>
 
-          <Card v-else-if="config.mode === 'advanced'" class="divide-y divide-white/[0.06]">
+          <Card v-else-if="config.mode === 'advanced'" class="divide-y divide-line-soft">
             <div class="flex items-center justify-between px-3 py-2.5 text-xs">
               <span>单词拼读</span>
               <Switch
@@ -678,15 +674,15 @@ onUnmounted(() => {
       <!-- Sub-panel: Playlist -->
       <div
         v-else-if="activeSubPanel === 'playlist'"
-        class="flex max-h-[75%] flex-col rounded-t-2xl border-t border-white/15 bg-[#14161e] shadow-2xl"
+        class="flex max-h-[75%] flex-col rounded-t-2xl border-t border-contrast/15 bg-sheet shadow-2xl"
       >
-        <div class="flex items-center justify-between border-b border-white/[0.08] px-4 py-2.5">
+        <div class="flex items-center justify-between border-b border-line px-4 py-2.5">
           <span class="text-xs font-semibold">播放列表（{{ playlist.length }} 词）</span>
           <Button variant="ghost" size="icon-sm" @click="closeSubPanel">
             <X class="h-3.5 w-3.5" />
           </Button>
         </div>
-        <div class="lexis-scroll flex-1 divide-y divide-white/[0.05] overflow-y-auto px-3 py-1">
+        <div class="lexis-scroll flex-1 divide-y divide-contrast/[0.05] overflow-y-auto px-3 py-1">
           <button
             v-for="(w, i) in playlist"
             :key="w.id"
@@ -712,7 +708,7 @@ onUnmounted(() => {
       <!-- Sub-panel: Sleep Timer -->
       <div
         v-else-if="activeSubPanel === 'timer'"
-        class="rounded-t-2xl border-t border-white/15 bg-[#14161e] p-4 shadow-2xl space-y-2.5"
+        class="rounded-t-2xl border-t border-contrast/15 bg-sheet p-4 shadow-2xl space-y-2.5"
       >
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold">定时关闭</span>

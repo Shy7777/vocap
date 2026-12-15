@@ -1,0 +1,427 @@
+/* DingTalk Desktop 7.x, adapted to the one-column floating window.
+   Keep the root transparent. Menus mounted under body share these colors. */
+:root[data-skin='dingtalk'] {
+  color-scheme: light;
+  --dt-chrome: #f2f3f5;
+  --dt-search: #e3e5e8;
+  --dt-search-hover: #d9dce0;
+  --dt-sub: #9a9da3;
+  --dt-active: #e0e9f7;
+  --dt-selected: #edf5ff;
+  --dt-primary-hover: #0078e0;
+  --dt-menu-shadow: 0 4px 16px rgb(23 26 29 / 12%);
+  --dt-modal-shadow: 0 12px 36px rgb(23 26 29 / 14%), 0 2px 8px rgb(23 26 29 / 6%);
+  --dt-focus: 0 0 0 2px rgb(0 137 255 / 12%);
+  --dt-rail: 56px;
+  --dt-top: 44px;
+  --background: #f7f8fa;
+  --foreground: #171a1d;
+  --contrast: var(--foreground);
+  --surface: #fff;
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--surface);
+  --popover-foreground: var(--foreground);
+  --primary: #0089ff;
+  --primary-foreground: #fff;
+  --secondary: #eceef2;
+  --secondary-foreground: var(--foreground);
+  --muted: var(--dt-chrome);
+  --muted-foreground: #5c5f66;
+  --accent: #e5f2ff;
+  --accent-foreground: #0071d9;
+  --destructive: #d83444;
+  --line: #e8e9eb;
+  --line-soft: #f0f1f3;
+  --border: var(--line);
+  --input: #dcdee2;
+  --ring: var(--primary);
+  --item-hover: #f5f6f7;
+  --toolbar: var(--surface);
+  --footer: var(--surface);
+  --well: var(--surface);
+  --sheet: var(--surface);
+  --scrim: rgb(23 26 29 / 36%);
+  --progress-end: var(--primary);
+  --glow: 0, 137, 255;
+  --radius: 8px;
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
+    monospace;
+
+  /* Keep the four study outcomes distinguishable on light surfaces. */
+  --color-emerald-200: #116542;
+  --color-emerald-300: #13734c;
+  --color-emerald-400: #148052;
+  --color-sky-300: #086697;
+  --color-sky-400: #0071b3;
+  --color-amber-200: #794300;
+  --color-amber-300: #884c00;
+  --color-amber-400: #a26100;
+  --color-rose-200: #a11e3c;
+  --color-rose-300: #b22242;
+  --color-rose-400: #c3264b;
+  --color-red-400: #bd2335;
+  --color-violet-400: #6850c7;
+  --chart-learn: var(--primary);
+  --chart-review: #7b61ff;
+  --chart-label: var(--muted-foreground);
+  --chart-value: var(--foreground);
+  --chart-axis: var(--muted-foreground);
+  --chart-guide: var(--line-soft);
+  --chart-guide-selected: #d3e9ff;
+  --chart-trend: var(--primary);
+
+  body {
+    font-family:
+      -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue',
+      'Segoe UI', sans-serif;
+  }
+
+  .lexis-capsule-surface {
+    background: rgb(255 255 255 / var(--lexis-capsule-alpha, 0.82));
+    border-color: var(--line);
+    border-radius: 10px;
+    box-shadow: none;
+  }
+
+  .lexis-capsule-surface:hover {
+    border-color: var(--primary);
+  }
+
+  .lexis-card-surface,
+  .lexis-drawer-surface {
+    background: rgb(247 248 250 / var(--lexis-card-alpha, 0.92));
+    border-color: var(--line);
+    border-radius: 12px;
+    box-shadow: none;
+  }
+
+  .lexis-topbar,
+  .lexis-learning-toolbar {
+    flex: none;
+    height: var(--dt-top);
+    padding: 0 16px;
+    background: var(--dt-chrome);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .lexis-learning-header {
+    padding: 0 12px 8px;
+    h1 {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .lexis-learning-toolbar {
+    margin-inline: calc(-12px - var(--dt-rail)) -12px;
+    margin-bottom: 12px;
+  }
+
+  :is(.lexis-topbar, .lexis-learning-toolbar) [data-size='icon-sm'] {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    svg {
+      width: 15px;
+      height: 15px;
+      stroke-width: 1.75;
+    }
+    &:hover {
+      background: var(--dt-search);
+    }
+  }
+
+  .lexis-unread {
+    background: #ff5219;
+  }
+
+  /* The desktop spec's compact L-shaped frame. The inset canvas still
+     uses the user's opacity, while the rail and title form one surface. */
+  .lexis-card-surface,
+  .lexis-settings {
+    isolation: isolate;
+    &::before {
+      content: '';
+      pointer-events: none;
+      position: absolute;
+      inset: var(--dt-top) 0 0 var(--dt-rail);
+      z-index: -1;
+      border-top: 1px solid var(--line);
+      border-left: 1px solid var(--line);
+      border-top-left-radius: 10px;
+      box-shadow: 0 0 0 var(--dt-rail) var(--dt-chrome);
+    }
+  }
+
+  .lexis-settings .lexis-topbar,
+  .lexis-learning-toolbar {
+    border-bottom: 0;
+  }
+
+  .lexis-card-surface {
+    padding-left: var(--dt-rail);
+    [data-act='book-badge'] {
+      min-width: 0;
+      > span {
+        max-width: 100%;
+      }
+    }
+    .lexis-learning-toolbar [data-act='collapse'] {
+      margin-left: 8px;
+    }
+    [data-mark] {
+      padding-inline: 4px;
+      gap: 1px;
+      border-radius: 8px;
+    }
+  }
+
+  .lexis-settings-tabs {
+    flex-direction: row;
+    > .lexis-scroll {
+      min-width: 0;
+      padding-inline: 12px;
+    }
+  }
+
+  .lexis-settings > .bg-footer {
+    margin-left: var(--dt-rail);
+  }
+
+  .lexis-settings-nav {
+    flex: 0 0 var(--dt-rail);
+    padding: 0;
+  }
+
+  .lexis-settings-nav [role='tablist'],
+  .lexis-learning-actions {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    width: var(--dt-rail);
+    padding: 8px 5px;
+    gap: 4px;
+    background: transparent;
+    border: 0;
+  }
+
+  .lexis-learning-actions {
+    position: absolute;
+    inset: var(--dt-top) auto 0 0;
+    cursor: default;
+    [data-act='settings'] {
+      margin-top: auto;
+    }
+  }
+
+  .lexis-settings-nav [role='tab'],
+  .lexis-learning-toolbar .lexis-learning-actions [data-size='icon-sm'] {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 46px;
+    min-height: 50px;
+    padding: 6px 1px;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 400;
+    color: var(--muted-foreground);
+    border-radius: 8px;
+    svg {
+      width: 20px;
+      height: 20px;
+      stroke-width: 1.75;
+      color: inherit;
+    }
+    &:hover {
+      background: rgb(255 255 255 / 55%);
+    }
+    &[data-state='active'],
+    &[aria-pressed='true'] {
+      background: var(--dt-active);
+      color: var(--accent-foreground);
+      svg {
+        color: var(--primary);
+      }
+    }
+    &:disabled {
+      color: var(--dt-sub);
+      background: transparent;
+    }
+  }
+
+  .lexis-scroll::-webkit-scrollbar-thumb {
+    background: var(--dt-search-hover);
+    &:hover {
+      background: #bec2ca;
+    }
+  }
+
+  .lexis-panel {
+    border-radius: 10px;
+  }
+
+  [data-card] {
+    --color-amber-400: var(--chart-learn);
+    --color-violet-400: var(--chart-review);
+  }
+
+  .lexis-definition,
+  .lexis-word-group,
+  [data-card] .lexis-panel,
+  [data-opt]:enabled {
+    background: var(--surface);
+    border-color: var(--line);
+    border-radius: 8px;
+  }
+
+  .lexis-word-row {
+    margin: 2px 8px;
+    padding-inline: 8px;
+    border: 0;
+    border-radius: 8px;
+    &:hover {
+      background: var(--item-hover);
+    }
+    &:has([aria-expanded='true']) {
+      background: var(--dt-selected);
+    }
+  }
+
+  [data-opt]:enabled:hover {
+    background: var(--dt-selected);
+    border-color: var(--primary);
+  }
+
+  :is(span, p, strong, button, div).text-primary {
+    color: var(--accent-foreground);
+  }
+
+  [role='tablist'] {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 3px;
+  }
+
+  [role='tab'] {
+    border-radius: 8px;
+    min-height: 26px;
+    &:hover {
+      background: var(--item-hover);
+      color: var(--foreground);
+    }
+    &[data-state='active'] {
+      background: var(--dt-active);
+      color: var(--accent-foreground);
+      font-weight: 600;
+      box-shadow: none;
+    }
+  }
+
+  [data-variant='default'] {
+    box-shadow: none;
+    &:hover {
+      background: var(--dt-primary-hover);
+    }
+  }
+
+  [data-variant='outline']:not([data-mark]) {
+    border-color: var(--input);
+    &:hover {
+      background: var(--item-hover);
+    }
+  }
+
+  [data-variant='soft']:hover {
+    background: #d3e9ff;
+  }
+
+  [data-variant]:disabled {
+    color: var(--dt-sub);
+    background: var(--dt-chrome);
+    border-color: var(--line);
+    opacity: 1;
+  }
+
+  [data-mark='next'] {
+    background: var(--primary);
+    color: var(--primary-foreground);
+    &:hover {
+      background: var(--dt-primary-hover);
+    }
+  }
+
+  [role='switch'][data-state='unchecked'] {
+    background: #c6cad1;
+  }
+
+  input:not([type='radio']),
+  [role='combobox'] {
+    background: var(--background);
+    border-color: var(--input);
+    box-shadow: none;
+    &::placeholder {
+      color: var(--dt-sub);
+    }
+    &:hover {
+      background: var(--dt-chrome);
+    }
+    &:focus {
+      background: var(--surface);
+      border-color: var(--primary);
+      box-shadow: var(--dt-focus);
+    }
+  }
+
+  .lexis-search input:not(:focus) {
+    background: var(--dt-search);
+    border-color: transparent;
+    border-radius: 6px;
+    &:hover {
+      background: var(--dt-search-hover);
+    }
+  }
+
+  :is(button, [role='slider']):focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+
+  [role='listbox'],
+  .lexis-popover {
+    background: var(--popover);
+    border-color: var(--line);
+    border-radius: 8px;
+    box-shadow: var(--dt-menu-shadow);
+  }
+
+  [role='option'] {
+    border-radius: 6px;
+    &[data-highlighted] {
+      background: var(--item-hover);
+    }
+    &[data-state='checked'] {
+      color: var(--accent-foreground);
+      background: var(--dt-selected);
+    }
+  }
+
+  .bg-scrim {
+    backdrop-filter: blur(2px);
+  }
+
+  .bg-sheet,
+  .lexis-dialog {
+    border-color: var(--line);
+    box-shadow: var(--dt-modal-shadow);
+    border-radius: 12px 12px 0 0;
+  }
+
+  .lexis-dialog {
+    border-radius: 12px;
+    background: var(--surface);
+  }
+}

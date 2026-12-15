@@ -6,6 +6,7 @@ import {
   HardDrive,
   Keyboard,
   LogOut,
+  Monitor,
   Power,
   RefreshCw,
   RotateCcw,
@@ -39,6 +40,7 @@ import {
 } from '@renderer/components/ui/select'
 import { formatBytes } from '@renderer/utils/date'
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
+import SkinPicker from './SkinPicker.vue'
 
 const props = defineProps<{
   settings: Settings
@@ -75,6 +77,7 @@ function onOpacityCommit(key: 'capsuleOpacity' | 'cardOpacity', values?: number[
 }
 
 const activeTab = ref('account')
+const showRail = computed(() => props.settings.skin === 'dingtalk')
 const exporting = ref(false)
 const exportMsg = ref('')
 const exportErr = ref(false)
@@ -223,10 +226,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="lexis-drawer-surface fixed inset-0 z-30 flex flex-col overflow-hidden rounded-[22px]">
+  <div
+    class="lexis-settings lexis-drawer-surface fixed inset-0 z-30 flex flex-col overflow-hidden rounded-[22px]"
+  >
     <!-- Header -->
     <div
-      class="flex items-center justify-between border-b border-white/[0.08] px-4 py-3 cursor-grab active:cursor-grabbing"
+      class="lexis-topbar flex items-center justify-between border-b border-line px-4 py-3 cursor-grab active:cursor-grabbing"
       @mousedown="onHeaderMouseDown"
     >
       <div class="flex items-center gap-2">
@@ -238,12 +243,25 @@ onUnmounted(() => {
       </Button>
     </div>
 
-    <Tabs v-model="activeTab" class="flex min-h-0 flex-1 flex-col">
-      <div class="px-4 pt-3">
-        <TabsList class="grid w-full grid-cols-3">
-          <TabsTrigger value="account">账号同步</TabsTrigger>
-          <TabsTrigger value="window">窗口交互</TabsTrigger>
-          <TabsTrigger value="prefs">学习偏好</TabsTrigger>
+    <Tabs
+      v-model="activeTab"
+      :orientation="showRail ? 'vertical' : 'horizontal'"
+      class="lexis-settings-tabs flex min-h-0 flex-1 flex-col"
+    >
+      <div class="lexis-settings-nav px-4 pt-3">
+        <TabsList class="grid w-full grid-cols-3" aria-label="设置分类">
+          <TabsTrigger value="account">
+            <UserCheck v-if="showRail" />
+            账号同步
+          </TabsTrigger>
+          <TabsTrigger value="window" data-settings-tab="window">
+            <Monitor v-if="showRail" />
+            窗口外观
+          </TabsTrigger>
+          <TabsTrigger value="prefs">
+            <SlidersHorizontal v-if="showRail" />
+            学习偏好
+          </TabsTrigger>
         </TabsList>
       </div>
 
@@ -272,13 +290,13 @@ onUnmounted(() => {
               </div>
 
               <div class="grid grid-cols-2 gap-2 text-xs">
-                <div class="rounded-lg bg-white/[0.04] px-2.5 py-2">
+                <div class="rounded-lg bg-surface px-2.5 py-2">
                   <div class="text-[10.5px] text-muted-foreground">每日新学计划</div>
                   <div class="mt-0.5 font-mono font-semibold text-foreground">
                     {{ plan ? `${plan.mainbook_daily_learn} 词 / 天` : '待同步' }}
                   </div>
                 </div>
-                <div class="rounded-lg bg-white/[0.04] px-2.5 py-2">
+                <div class="rounded-lg bg-surface px-2.5 py-2">
                   <div class="text-[10.5px] text-muted-foreground">已学 / 词书总词</div>
                   <div class="mt-0.5 font-mono font-semibold text-foreground">
                     {{ learnedCount }} / {{ totalCount }}
@@ -286,7 +304,9 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <div class="flex items-center justify-between rounded-lg bg-white/[0.03] px-2.5 py-2">
+              <div
+                class="flex items-center justify-between rounded-lg bg-contrast/[0.03] px-2.5 py-2"
+              >
                 <div class="pr-2">
                   <div class="text-xs font-medium text-foreground">写回云端学习进度</div>
                   <div class="text-[10.5px] text-muted-foreground">
@@ -429,6 +449,13 @@ onUnmounted(() => {
 
         <!-- Tab 2: Window & Interaction -->
         <TabsContent value="window" class="space-y-2">
+          <Card class="p-3">
+            <SkinPicker
+              :model-value="settings.skin"
+              @update:model-value="(skin) => emit('saveSettings', { skin })"
+            />
+          </Card>
+
           <!-- Opacity Sliders -->
           <Card class="space-y-3 p-3">
             <div class="space-y-1.5">
@@ -466,7 +493,7 @@ onUnmounted(() => {
             </div>
           </Card>
 
-          <Card class="divide-y divide-white/[0.06] overflow-hidden">
+          <Card class="divide-y divide-line-soft overflow-hidden">
             <div class="flex items-center justify-between px-3 py-2.5">
               <div>
                 <div class="text-xs font-medium text-foreground">悬停自动展开</div>
@@ -578,7 +605,7 @@ onUnmounted(() => {
           </Card>
 
           <!-- Selects -->
-          <Card class="divide-y divide-white/[0.06] overflow-hidden">
+          <Card class="divide-y divide-line-soft overflow-hidden">
             <div class="flex items-center justify-between px-3 py-2.5">
               <span class="text-xs font-medium text-foreground">胶囊轮播间隔</span>
               <Select
@@ -631,7 +658,7 @@ onUnmounted(() => {
           </Card>
 
           <!-- Shortcuts & Position -->
-          <Card class="divide-y divide-white/[0.06] overflow-hidden text-xs">
+          <Card class="divide-y divide-line-soft overflow-hidden text-xs">
             <div class="flex items-center justify-between px-3 py-2.5">
               <span class="flex items-center gap-1.5 text-muted-foreground">
                 <Keyboard class="h-3.5 w-3.5 text-primary" />
@@ -669,7 +696,7 @@ onUnmounted(() => {
             <Badge variant="default" class="shrink-0">v3</Badge>
           </div>
 
-          <Card class="divide-y divide-white/[0.06] overflow-hidden">
+          <Card class="divide-y divide-line-soft overflow-hidden">
             <div
               v-for="item in prefItems"
               :key="item.key"
@@ -695,9 +722,7 @@ onUnmounted(() => {
     </Tabs>
 
     <!-- Persistent Footer with Version & Quit App -->
-    <div
-      class="flex items-center justify-between border-t border-white/[0.08] bg-black/20 px-4 py-2.5"
-    >
+    <div class="flex items-center justify-between border-t border-line bg-footer px-4 py-2.5">
       <span class="font-mono text-[11px] text-muted-foreground">
         Vocap {{ appVersion ? `v${appVersion}` : '' }}
       </span>

@@ -143,7 +143,7 @@ function hasValidStill(img?: string): boolean {
   <div class="flex min-h-0 flex-1 flex-col">
     <div class="px-4 pt-2">
       <Tabs :model-value="tab" @update:model-value="(val) => emit('update:tab', val as DetailTab)">
-        <TabsList class="grid w-full bg-white/[0.045] p-0.5" :class="tabGridClass">
+        <TabsList class="grid w-full bg-contrast/[0.045] p-0.5" :class="tabGridClass">
           <TabsTrigger
             v-for="item in tabItems"
             :key="item.value"
@@ -162,14 +162,14 @@ function hasValidStill(img?: string): boolean {
       <div v-if="tab === 'senses'" class="space-y-2.5">
         <div
           v-if="!word.senses?.length"
-          class="rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-6 text-center text-xs text-muted-foreground"
+          class="rounded-xl border border-line-soft bg-contrast/[0.03] px-3 py-6 text-center text-xs text-muted-foreground"
         >
           正在从云端加载词条释义…
         </div>
         <div
           v-for="(s, idx) in word.senses || []"
           :key="idx"
-          class="flex items-start gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2.5 transition-all"
+          class="lexis-definition flex items-start gap-2.5 rounded-xl border border-line-soft bg-contrast/[0.03] px-3 py-2.5 transition-all"
         >
           <Badge variant="default" class="mt-0.5 min-w-[34px] justify-center font-serif italic">
             {{ s.p || '释义' }}
@@ -212,7 +212,7 @@ function hasValidStill(img?: string): boolean {
           <Card
             v-for="(x, i) in examples"
             :key="i"
-            class="relative overflow-hidden p-3 transition-colors hover:border-white/15"
+            class="relative overflow-hidden p-3 transition-colors hover:border-contrast/15"
           >
             <img
               v-if="showExampleImage && hasValidStill(x.i)"
@@ -278,7 +278,7 @@ function hasValidStill(img?: string): boolean {
           <!-- Tap-to-lookup mini dictionary popover -->
           <Card
             v-if="lookedUp"
-            class="sticky bottom-0 z-10 border-primary/35 bg-[#151720]/96 p-3 shadow-xl backdrop-blur-md"
+            class="lexis-popover sticky bottom-0 z-10 border-primary/35 bg-[#151720]/96 p-3 shadow-xl backdrop-blur-md"
           >
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0 flex-1">
@@ -311,7 +311,7 @@ function hasValidStill(img?: string): boolean {
                   </button>
                   <button
                     type="button"
-                    class="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
+                    class="inline-flex items-center gap-1 rounded-md border border-contrast/12 bg-contrast/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
                     @click="
                       emit(
                         'speak',
@@ -374,7 +374,7 @@ function hasValidStill(img?: string): boolean {
           <Card
             v-for="(p, i) in phrases"
             :key="i"
-            class="flex items-center justify-between gap-2.5 px-3 py-2.5 hover:border-white/15"
+            class="flex items-center justify-between gap-2.5 px-3 py-2.5 hover:border-contrast/15"
           >
             <div class="min-w-0 flex-1">
               <p class="text-[13px] font-medium text-foreground/95">
@@ -410,7 +410,7 @@ function hasValidStill(img?: string): boolean {
                 v-if="p.fid"
                 variant="ghost"
                 size="icon-sm"
-                class="rounded-full text-muted-foreground hover:bg-white/10 hover:text-primary"
+                class="rounded-full text-muted-foreground hover:bg-contrast/10 hover:text-primary"
                 :class="playingKey === `phr-ex:${word.id}:${i}` ? 'bg-primary/20 text-primary' : ''"
                 title="播放含该词组的影视原声例句"
                 @click="
@@ -486,7 +486,7 @@ function hasValidStill(img?: string): boolean {
           <Card
             v-for="(f, i) in word.fam"
             :key="i"
-            class="flex items-center justify-between gap-2 px-3 py-2.5 hover:border-white/15"
+            class="flex items-center justify-between gap-2 px-3 py-2.5 hover:border-contrast/15"
           >
             <div class="min-w-0 flex-1">
               <div class="text-[13px] font-semibold text-primary">{{ f.w }}</div>
@@ -535,7 +535,7 @@ function hasValidStill(img?: string): boolean {
 
         <div
           v-if="!word.syn?.length && !confuseWords.length"
-          class="rounded-lg bg-white/[0.03] px-3 py-6 text-center text-xs text-muted-foreground"
+          class="rounded-lg bg-contrast/[0.03] px-3 py-6 text-center text-xs text-muted-foreground"
         >
           该词暂无形近或易混词
         </div>

@@ -314,7 +314,7 @@ function handleBack(): void {
   >
     <!-- Header -->
     <div
-      class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-3 cursor-grab active:cursor-grabbing"
+      class="lexis-topbar flex items-center justify-between border-b border-line px-3.5 py-3 cursor-grab active:cursor-grabbing"
       @mousedown="onHeaderMouseDown"
     >
       <div class="flex items-center gap-1.5">
@@ -372,28 +372,28 @@ function handleBack(): void {
       <!-- Initial loading skeleton -->
       <template v-else-if="loading && !data">
         <div v-for="n in 2" :key="n" class="space-y-2">
-          <div class="h-4 w-24 animate-pulse rounded bg-white/[0.08]" />
+          <div class="h-4 w-24 animate-pulse rounded bg-contrast/[0.08]" />
           <Card class="space-y-3 p-3.5">
             <div class="mx-auto flex w-40 justify-center gap-6">
-              <div class="h-4 w-14 animate-pulse rounded bg-white/[0.08]" />
-              <div class="h-4 w-14 animate-pulse rounded bg-white/[0.06]" />
+              <div class="h-4 w-14 animate-pulse rounded bg-contrast/[0.08]" />
+              <div class="h-4 w-14 animate-pulse rounded bg-contrast/[0.06]" />
             </div>
             <div class="flex h-[160px] items-end justify-around px-3 pb-3">
               <div
                 v-for="bar in 7"
                 :key="bar"
-                class="w-2.5 animate-pulse rounded-full bg-white/[0.07]"
+                class="w-2.5 animate-pulse rounded-full bg-contrast/[0.07]"
                 :style="{ height: `${24 + ((bar * 19) % 72)}px` }"
               />
             </div>
-            <div class="grid grid-cols-2 gap-3 border-t border-white/[0.06] pt-3">
+            <div class="grid grid-cols-2 gap-3 border-t border-line-soft pt-3">
               <div class="space-y-1.5">
-                <div class="h-3 w-12 animate-pulse rounded bg-white/[0.06]" />
-                <div class="h-6 w-16 animate-pulse rounded bg-white/[0.09]" />
+                <div class="h-3 w-12 animate-pulse rounded bg-contrast/[0.06]" />
+                <div class="h-6 w-16 animate-pulse rounded bg-contrast/[0.09]" />
               </div>
               <div class="space-y-1.5">
-                <div class="h-3 w-12 animate-pulse rounded bg-white/[0.06]" />
-                <div class="h-6 w-16 animate-pulse rounded bg-white/[0.09]" />
+                <div class="h-3 w-12 animate-pulse rounded bg-contrast/[0.06]" />
+                <div class="h-6 w-16 animate-pulse rounded bg-contrast/[0.09]" />
               </div>
             </div>
           </Card>
@@ -460,7 +460,7 @@ function handleBack(): void {
             <h3 class="text-[13px] font-semibold text-foreground">单词输入量</h3>
           </div>
 
-          <Card class="border-white/[0.08] bg-white/[0.035] p-3.5">
+          <Card class="border-line bg-contrast/[0.035] p-3.5">
             <!-- Range Tabs -->
             <div class="flex items-center justify-center gap-7">
               <button
@@ -527,7 +527,7 @@ function handleBack(): void {
                   :y1="BAR_BASE_Y"
                   :x2="BAR_SVG_W - 8"
                   :y2="BAR_BASE_Y"
-                  stroke="rgba(255,255,255,0.08)"
+                  stroke="var(--line)"
                   stroke-width="1"
                 />
 
@@ -544,11 +544,11 @@ function handleBack(): void {
                       :y1="BAR_TOP_Y - 12"
                       :x2="slot.cx"
                       :y2="BAR_BASE_Y"
-                      :stroke="slot.selected ? 'rgba(255,255,255,0.11)' : 'rgba(255,255,255,0.045)'"
+                      :stroke="slot.selected ? 'var(--chart-guide-selected)' : 'var(--chart-guide)'"
                       stroke-width="1"
                     />
 
-                    <!-- Learn segment (bottom, amber) -->
+                    <!-- Learn segment (bottom) -->
                     <rect
                       v-if="slot.learnH > 0"
                       :x="slot.cx - BAR_WIDTH / 2"
@@ -556,11 +556,12 @@ function handleBack(): void {
                       :width="BAR_WIDTH"
                       :height="slot.learnH"
                       :rx="BAR_WIDTH / 2"
-                      :fill="slot.selected ? '#f59e0b' : 'rgba(245, 158, 11, 0.42)'"
+                      fill="var(--chart-learn)"
+                      :fill-opacity="slot.selected ? 1 : 0.42"
                       class="transition-all duration-150"
                     />
 
-                    <!-- Review segment (top, violet) -->
+                    <!-- Review segment (top) -->
                     <rect
                       v-if="slot.reviewH > 0"
                       :x="slot.cx - BAR_WIDTH / 2"
@@ -568,7 +569,8 @@ function handleBack(): void {
                       :width="BAR_WIDTH"
                       :height="slot.reviewH"
                       :rx="BAR_WIDTH / 2"
-                      :fill="slot.selected ? '#a78bfa' : 'rgba(167, 139, 250, 0.42)'"
+                      fill="var(--chart-review)"
+                      :fill-opacity="slot.selected ? 1 : 0.42"
                       class="transition-all duration-150"
                     />
 
@@ -578,7 +580,7 @@ function handleBack(): void {
                       :x="slot.cx"
                       :y="Math.max(12, slot.topY - 7)"
                       text-anchor="middle"
-                      fill="rgba(255,255,255,0.78)"
+                      fill="var(--chart-value)"
                       font-size="10.5"
                       font-weight="600"
                       class="font-mono tabular-nums"
@@ -591,7 +593,7 @@ function handleBack(): void {
                       :x="slot.cx"
                       :y="BAR_LABEL_Y"
                       text-anchor="middle"
-                      :fill="slot.selected ? '#f59e0b' : 'rgba(255,255,255,0.45)'"
+                      :fill="slot.selected ? 'var(--chart-learn)' : 'var(--chart-label)'"
                       :font-weight="slot.selected ? 600 : 400"
                       font-size="10"
                       class="font-mono"
@@ -614,7 +616,7 @@ function handleBack(): void {
                   :x="BAR_SVG_W / 2"
                   :y="BAR_BASE_Y - 46"
                   text-anchor="middle"
-                  fill="rgba(255,255,255,0.38)"
+                  fill="var(--chart-axis)"
                   font-size="11"
                 >
                   暂无学习记录
@@ -623,7 +625,7 @@ function handleBack(): void {
             </div>
 
             <!-- Summary footer -->
-            <div class="mt-2.5 grid grid-cols-2 gap-3 border-t border-white/[0.06] pt-3">
+            <div class="mt-2.5 grid grid-cols-2 gap-3 border-t border-line-soft pt-3">
               <div>
                 <div class="text-[11px] text-muted-foreground">{{ learnSummaryLabels.learn }}</div>
                 <div class="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
@@ -653,7 +655,7 @@ function handleBack(): void {
             <h3 class="text-[13px] font-semibold text-foreground">学习时长</h3>
           </div>
 
-          <Card class="border-white/[0.08] bg-white/[0.035] p-3.5">
+          <Card class="border-line bg-contrast/[0.035] p-3.5">
             <!-- Range Tabs -->
             <div class="flex items-center justify-center gap-7">
               <button
@@ -702,8 +704,8 @@ function handleBack(): void {
               >
                 <defs>
                   <linearGradient id="lexisDurationArea" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.16" />
-                    <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+                    <stop offset="0%" stop-color="var(--chart-learn)" stop-opacity="0.16" />
+                    <stop offset="100%" stop-color="var(--chart-learn)" stop-opacity="0" />
                   </linearGradient>
                 </defs>
 
@@ -713,7 +715,7 @@ function handleBack(): void {
                   :y1="LINE_BASE_Y"
                   :x2="LINE_SVG_W - 8"
                   :y2="LINE_BASE_Y"
-                  stroke="rgba(255,255,255,0.08)"
+                  stroke="var(--line)"
                   stroke-width="1"
                 />
 
@@ -726,7 +728,7 @@ function handleBack(): void {
                     :y1="LINE_TOP_Y - 12"
                     :x2="pt.cx"
                     :y2="LINE_BASE_Y"
-                    :stroke="pt.selected ? 'rgba(255,255,255,0.11)' : 'rgba(255,255,255,0.045)'"
+                    :stroke="pt.selected ? 'var(--chart-guide-selected)' : 'var(--chart-guide)'"
                     stroke-width="1"
                   />
 
@@ -742,7 +744,7 @@ function handleBack(): void {
                     v-if="linePoints.length >= 2"
                     :points="polylinePoints"
                     fill="none"
-                    stroke="rgba(148, 163, 184, 0.58)"
+                    stroke="var(--chart-trend)"
                     stroke-width="1.6"
                     stroke-linecap="round"
                     stroke-linejoin="round"
@@ -761,7 +763,8 @@ function handleBack(): void {
                       :cx="pt.cx"
                       :cy="pt.cy"
                       r="7.5"
-                      fill="rgba(245, 158, 11, 0.22)"
+                      fill="var(--chart-learn)"
+                      fill-opacity="0.22"
                     />
 
                     <!-- Data point dot -->
@@ -771,7 +774,7 @@ function handleBack(): void {
                       :r="pt.selected ? 4 : 2.8"
                       :fill="
                         pt.selected
-                          ? '#f59e0b'
+                          ? 'var(--chart-learn)'
                           : pt.duration > 0
                             ? 'rgba(148, 163, 184, 0.85)'
                             : 'rgba(148, 163, 184, 0.45)'
@@ -784,7 +787,7 @@ function handleBack(): void {
                       :x="pt.cx"
                       :y="Math.max(12, pt.cy - 9)"
                       text-anchor="middle"
-                      :fill="pt.selected ? '#f59e0b' : 'rgba(255,255,255,0.46)'"
+                      :fill="pt.selected ? 'var(--chart-learn)' : 'var(--chart-label)'"
                       :font-size="pt.selected ? 10.5 : 9.5"
                       :font-weight="pt.selected ? 600 : 400"
                       class="font-mono tabular-nums"
@@ -797,7 +800,7 @@ function handleBack(): void {
                       :x="pt.cx"
                       :y="LINE_LABEL_Y"
                       text-anchor="middle"
-                      :fill="pt.selected ? '#f59e0b' : 'rgba(255,255,255,0.45)'"
+                      :fill="pt.selected ? 'var(--chart-learn)' : 'var(--chart-label)'"
                       :font-weight="pt.selected ? 600 : 400"
                       font-size="10"
                       class="font-mono"
@@ -820,7 +823,7 @@ function handleBack(): void {
                   :x="LINE_SVG_W / 2"
                   :y="LINE_BASE_Y - 46"
                   text-anchor="middle"
-                  fill="rgba(255,255,255,0.38)"
+                  fill="var(--chart-axis)"
                   font-size="11"
                 >
                   暂无时长记录
@@ -829,7 +832,7 @@ function handleBack(): void {
             </div>
 
             <!-- Summary footer -->
-            <div class="mt-2.5 grid grid-cols-2 gap-3 border-t border-white/[0.06] pt-3">
+            <div class="mt-2.5 grid grid-cols-2 gap-3 border-t border-line-soft pt-3">
               <div>
                 <div class="text-[11px] text-muted-foreground">{{ durationSummaryLabel }}</div>
                 <div class="mt-1 flex items-baseline gap-1 font-mono tabular-nums">

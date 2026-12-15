@@ -34,12 +34,12 @@ const LETTERS = ['A', 'B', 'C', 'D']
         class="group flex w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all cursor-pointer disabled:cursor-default"
         :class="
           quiz.picked === null
-            ? 'border-white/[0.08] bg-white/[0.045] hover:border-primary/40 hover:bg-white/[0.09]'
+            ? 'border-line bg-contrast/[0.045] hover:border-primary/40 hover:bg-contrast/[0.09]'
             : i === quiz.answer
               ? 'border-emerald-500/60 bg-emerald-500/18'
               : i === quiz.picked
                 ? 'border-rose-500/60 bg-rose-500/16'
-                : 'border-white/[0.05] bg-white/[0.02] opacity-50'
+                : 'border-contrast/[0.05] bg-contrast/[0.02] opacity-50'
         "
         @click="emit('pick', i)"
       >
@@ -50,7 +50,7 @@ const LETTERS = ['A', 'B', 'C', 'D']
               ? 'bg-emerald-500/30 text-emerald-200'
               : quiz.picked === i
                 ? 'bg-rose-500/30 text-rose-200'
-                : 'bg-white/[0.08] text-muted-foreground group-hover:text-foreground'
+                : 'bg-contrast/[0.08] text-muted-foreground group-hover:text-foreground'
           "
         >
           {{ LETTERS[i] }}
@@ -67,7 +67,7 @@ const LETTERS = ['A', 'B', 'C', 'D']
             v-if="quiz.picked !== null && !opt.right"
             class="mt-1 flex items-center gap-1.5 text-[10.5px] text-muted-foreground"
           >
-            <span class="font-mono text-white/65">{{ opt.word }}</span>
+            <span class="font-mono text-contrast/65">{{ opt.word }}</span>
             <span v-if="opt.isConfuse" class="text-primary/80">· 形近易混</span>
           </div>
         </div>

@@ -20,7 +20,7 @@ const delegatedProps = computed(() => {
     v-bind="delegatedProps"
     :class="
       cn(
-        'shrink-0 bg-white/[0.08]',
+        'shrink-0 bg-contrast/[0.08]',
         props.orientation === 'horizontal' ? 'h-px w-full' : 'h-full w-px',
         props.class
       )

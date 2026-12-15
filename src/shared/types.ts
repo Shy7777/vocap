@@ -1,3 +1,5 @@
+import type { Skin } from './skins'
+
 export interface WordSense {
   p: string
   i: string
@@ -129,6 +131,7 @@ export interface DictationConfig {
 
 export interface Settings {
   settingsVersion?: number
+  skin: Skin
   passThrough: boolean
   hoverExpand: boolean
   capsuleOpacity: number
@@ -408,4 +411,5 @@ export interface LexisApi {
   onPause: (fn: (paused: boolean) => void) => () => void
   onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) => () => void
   onOpenSettings: (fn: () => void) => () => void
+  onSelectSkin: (fn: (skin: Skin) => void) => () => void
 }

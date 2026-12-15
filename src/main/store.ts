@@ -1,6 +1,7 @@
 import { app, safeStorage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
+import { resolveSkin } from '@shared/skins'
 import type {
   DashboardData,
   ProgressState,
@@ -40,6 +41,7 @@ export const DEFAULT_DICTATION: Settings['dictation'] = {
 
 export const DEFAULT_SETTINGS: Settings = {
   settingsVersion: 5,
+  skin: 'default',
   passThrough: false,
   hoverExpand: false,
   capsuleOpacity: 0.82,
@@ -168,6 +170,7 @@ export class VocapStore {
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...rawSettings,
+      skin: resolveSkin(rawSettings.skin),
       walkman: { ...DEFAULT_WALKMAN, ...(rawSettings.walkman || {}) },
       dictation: { ...DEFAULT_DICTATION, ...(rawSettings.dictation || {}) }
     }
