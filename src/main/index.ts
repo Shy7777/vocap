@@ -208,13 +208,20 @@ function uniqueFilePath(dir: string, stem: string, ext: string): string {
 async function runSaveDialog(opts: SaveDialogOptions): Promise<Electron.SaveDialogReturnValue> {
   nativeDialogOpen = true
   try {
-    // On macOS, omit parent `win` so Finder opens a full-size dialog instead of a Sheet clipped to our 420px floating panel
-    if (process.platform === 'darwin' || !win || win.isDestroyed()) {
+    // On macOS, our main window is a non-activating panel (`type: 'panel'`), so explicitly
+    // activate the app before opening a standalone NSSavePanel; otherwise Finder opens behind
+    // the frontmost app and blocks waiting for user input.
+    if (process.platform === 'darwin') {
+      app.focus({ steal: true })
+      return await dialog.showSaveDialog(opts)
+    }
+    if (!win || win.isDestroyed()) {
       return await dialog.showSaveDialog(opts)
     }
     return await dialog.showSaveDialog(win, opts)
   } finally {
     nativeDialogOpen = false
+    keepTopmost()
   }
 }
 
@@ -223,12 +230,17 @@ async function runOpenDialog(
 ): Promise<Electron.OpenDialogReturnValue> {
   nativeDialogOpen = true
   try {
-    if (process.platform === 'darwin' || !win || win.isDestroyed()) {
+    if (process.platform === 'darwin') {
+      app.focus({ steal: true })
+      return await dialog.showOpenDialog(opts)
+    }
+    if (!win || win.isDestroyed()) {
       return await dialog.showOpenDialog(opts)
     }
     return await dialog.showOpenDialog(win, opts)
   } finally {
     nativeDialogOpen = false
+    keepTopmost()
   }
 }
 
