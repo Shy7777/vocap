@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import {
+  Cloud,
   CloudUpload,
+  Database,
   Download,
   HardDrive,
   Keyboard,
@@ -21,7 +23,12 @@ import {
 import type {
   AccentType,
   AiConfig,
+  AppState,
+  BookMeta,
   CacheStats,
+  DataSourceMode,
+  LocalWordBookMeta,
+  ProviderCapabilities,
   SessionPublic,
   Settings,
   StudyKeybindings,
@@ -49,12 +56,16 @@ import SkinPicker from './SkinPicker.vue'
 import AiSettingsTab from './AiSettingsTab.vue'
 import TtsSettingsTab from './TtsSettingsTab.vue'
 import StudyKeybindingsCard from './StudyKeybindingsCard.vue'
+import LocalSourcePanel from './LocalSourcePanel.vue'
 
 const props = defineProps<{
   settings: Settings
+  capabilities: ProviderCapabilities
   preferences: StudyPreferences
   session: SessionPublic | null
   plan: StudyPlan | null
+  book: BookMeta
+  localBooks: LocalWordBookMeta[]
   cache: CacheStats
   learnedCount: number
   totalCount: number
@@ -68,6 +79,10 @@ const emit = defineEmits<{
   previewSettings: [partial: Partial<Settings>]
   saveSettings: [partial: Partial<Settings>]
   savePreferences: [partial: Partial<StudyPreferences>]
+  switchDataSource: [mode: DataSourceMode]
+  switchLocalBook: [bookId: number]
+  deleteLocalBook: [bookId: number]
+  localImported: [state: AppState]
   sync: []
   logout: []
   loginSuccess: [session: SessionPublic]
@@ -100,11 +115,15 @@ const loggingIn = ref(false)
 const countdown = ref(0)
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 
-const cacheSummary = computed(() =>
-  props.cache.audio || props.cache.words
+const isLocal = computed(() => props.capabilities.mode === 'local')
+const cacheSummary = computed(() => {
+  if (isLocal.value) {
+    return `${formatBytes(props.cache.audio)} SQLite · ${props.localBooks.length} 本本地词书`
+  }
+  return props.cache.audio || props.cache.words
     ? `${formatBytes(props.cache.audio)} 音频 · ${props.cache.words} 词已缓存`
     : '按需拉取并缓存至本机'
-)
+})
 
 const isMac = computed(
   () => typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent)
@@ -271,9 +290,9 @@ onUnmounted(() => {
     >
       <div class="lexis-settings-nav px-4 pt-3">
         <TabsList class="grid w-full grid-cols-5" aria-label="设置分类">
-          <TabsTrigger value="account" class="px-1 text-[11.5px]">
-            <UserCheck v-if="showRail" />
-            账号
+          <TabsTrigger value="account" data-act="settings-tab-account" class="px-1 text-[11.5px]">
+            <Database v-if="showRail" />
+            词源
           </TabsTrigger>
           <TabsTrigger value="window" data-settings-tab="window" class="px-1 text-[11.5px]">
             <Monitor v-if="showRail" />
@@ -295,9 +314,62 @@ onUnmounted(() => {
       </div>
 
       <div :key="activeTab" class="lexis-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
-        <!-- Tab 1: Account -->
+        <!-- Tab 1: Data Source & Account -->
         <TabsContent value="account" class="space-y-3">
-          <template v-if="session">
+          <!-- One-click Pluggable Data Source Switcher -->
+          <Card class="space-y-2 border-primary/20 bg-primary/[0.05] p-3">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-foreground">数据底座（一键切换）</span>
+              <Badge :variant="isLocal ? 'success' : 'secondary'" class="text-[10px]">
+                {{ isLocal ? '纯本地离线' : '云端账号' }}
+              </Badge>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                data-act="source-cloud"
+                class="flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer"
+                :class="
+                  !isLocal
+                    ? 'border-primary/50 bg-primary/18 text-primary'
+                    : 'border-contrast/10 bg-contrast/[0.03] text-muted-foreground hover:text-foreground'
+                "
+                @click="emit('switchDataSource', 'cloud')"
+              >
+                <Cloud class="h-3.5 w-3.5" />
+                云端账号同步
+              </button>
+              <button
+                type="button"
+                data-act="source-local"
+                class="flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer"
+                :class="
+                  isLocal
+                    ? 'border-emerald-400/50 bg-emerald-500/18 text-emerald-300'
+                    : 'border-contrast/10 bg-contrast/[0.03] text-muted-foreground hover:text-foreground'
+                "
+                @click="emit('switchDataSource', 'local')"
+              >
+                <Database class="h-3.5 w-3.5" />
+                纯本地词库
+              </button>
+            </div>
+            <p class="text-[10.5px] leading-snug text-muted-foreground">
+              两套底座数据独立隔离、互不污染；AI 深度精讲与 TTS 语音缓存跨底座共享。
+            </p>
+          </Card>
+
+          <template v-if="isLocal">
+            <LocalSourcePanel
+              :books="localBooks"
+              :active-book="book"
+              @switch-book="(id) => emit('switchLocalBook', id)"
+              @delete-book="(id) => emit('deleteLocalBook', id)"
+              @imported="(st) => emit('localImported', st)"
+            />
+          </template>
+
+          <template v-else-if="session">
             <Card class="space-y-3 p-3.5">
               <div class="flex items-center justify-between gap-2.5">
                 <div class="flex min-w-0 items-center gap-2.5">
@@ -431,7 +503,7 @@ onUnmounted(() => {
           <Card class="flex items-center justify-between px-3 py-2.5 text-xs">
             <span class="flex items-center gap-1.5 text-muted-foreground">
               <HardDrive class="h-3.5 w-3.5 text-primary" />
-              本地离线缓存
+              {{ isLocal ? '本机 SQLite 存储' : '本地离线缓存' }}
             </span>
             <span class="font-mono text-[11px] text-foreground/85">{{ cacheSummary }}</span>
           </Card>
@@ -442,7 +514,7 @@ onUnmounted(() => {
               size="sm"
               class="w-full"
               data-act="export-overview"
-              :disabled="exporting || !session"
+              :disabled="exporting || (!session && !isLocal)"
               @click="exportOverview"
             >
               <Download class="h-3.5 w-3.5" :class="exporting ? 'animate-pulse' : ''" />
@@ -457,9 +529,9 @@ onUnmounted(() => {
             </p>
             <p class="text-[11px] leading-relaxed text-muted-foreground">
               {{
-                session
+                session || isLocal
                   ? '导出「概览」学习轨迹：最近一周 + 近 48 个月的单词输入量、学习时长与汇总，可交给 AI 分析。'
-                  : '登录后可导出学习轨迹数据。'
+                  : '登录后（或切至纯本地词库）可导出学习轨迹数据。'
               }}
             </p>
           </Card>

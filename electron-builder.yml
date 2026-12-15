@@ -1,5 +1,15 @@
 appId: com.vocap.app
 productName: Vocap
+compression: maximum
+electronLanguages:
+  - en
+  - en-US
+  - en_GB
+  - zh-CN
+  - zh_CN
+  - zh-TW
+  - zh_TW
+afterPack: build/afterPack.cjs
 directories:
   buildResources: build
 files:
@@ -7,8 +17,9 @@ files:
   - '!**/.github/*'
   - '!src/*'
   - '!docs/*'
+  - '!build/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,CONTRIBUTING.md,README.md}'
+  - '!{components.json,.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,CONTRIBUTING.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml,pnpm-workspace.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
@@ -28,6 +39,7 @@ mac:
         - arm64
         - x64
 dmg:
+  format: UDBZ
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
 win:
   icon: build/icon.ico

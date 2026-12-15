@@ -177,7 +177,7 @@ function hasValidStill(img?: string): boolean {
           v-if="!word.senses?.length"
           class="rounded-xl border border-line-soft bg-contrast/[0.03] px-3 py-6 text-center text-xs text-muted-foreground"
         >
-          正在从云端加载词条释义…
+          {{ detail ? '该词条暂无释义（可查看例句或开启 AI 精讲补充）' : '正在加载词条释义…' }}
         </div>
         <div
           v-for="(s, idx) in word.senses || []"
@@ -267,16 +267,23 @@ function hasValidStill(img?: string): boolean {
                 </p>
               </div>
               <Button
-                v-if="x.u"
+                v-if="x.u || x.e"
                 variant="outline"
                 size="icon"
                 class="h-7 w-7 shrink-0 rounded-full border-primary/30 text-primary hover:bg-primary/20"
                 :class="
                   playingKey === `ex:${word.id}:${i}` ? 'bg-primary/25 ring-1 ring-primary/50' : ''
                 "
-                title="播放影视原声"
+                :title="x.u ? '播放影视原声' : '朗读例句'"
                 @click="
-                  emit('playUrl', `https://hwstatic.beingfine.cn${x.u}`, `ex:${word.id}:${i}`, x.e)
+                  x.u
+                    ? emit(
+                        'playUrl',
+                        `https://hwstatic.beingfine.cn${x.u}`,
+                        `ex:${word.id}:${i}`,
+                        x.e
+                      )
+                    : emit('speak', x.e, `ex:${word.id}:${i}`)
                 "
               >
                 <Square v-if="playingKey === `ex:${word.id}:${i}`" class="h-3 w-3 fill-current" />
@@ -315,7 +322,7 @@ function hasValidStill(img?: string): boolean {
           </Card>
         </template>
 
-        <div v-else class="py-8 text-center text-xs text-muted-foreground">该词暂无原声例句</div>
+        <div v-else class="py-8 text-center text-xs text-muted-foreground">该词暂无例句</div>
       </div>
 
       <!-- Phrases -->

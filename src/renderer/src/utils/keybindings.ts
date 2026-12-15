@@ -23,7 +23,7 @@ export const STUDY_KEY_PRESETS: Record<
     }
   },
   mobile: {
-    label: '不背单词移动端方案',
+    label: '移动端键位方案 (Q/W/E)',
     desc: 'Q 认识 · W 模糊 · E 不认识 · ⌫ 标熟 · P 发音 · C 收藏 · S 例句 · Space 看答案/下一词 · Alt+Space 上一词 · J/K 切卡片',
     bindings: {
       preset: 'mobile',

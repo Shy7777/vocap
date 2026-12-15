@@ -19,6 +19,7 @@ import type {
   AccentType,
   AiConfig,
   BookMeta,
+  DataSourceMode,
   DetailTab,
   QueueScope,
   StudyKeybindings,
@@ -42,6 +43,7 @@ const props = defineProps<{
   word: WordItem | null
   detail: WordDetail | null
   loggedIn: boolean
+  dataSource: DataSourceMode
   book: BookMeta
   mode: StudyMode
   tab: DetailTab
@@ -84,6 +86,8 @@ const emit = defineEmits<{
   openSettings: []
   openAiSettings: []
   openAiStory: []
+  switchToLocal: []
+  switchToCloud: []
   collapse: []
   playWord: [accent: AccentType]
   playUrl: [url: string, key: string, fallbackText?: string]
@@ -402,21 +406,47 @@ const stackMarkHints = computed(() =>
       >
         <BookOpen class="h-5 w-5" />
       </div>
-      <template v-if="!loggedIn">
-        <p class="text-sm font-semibold text-foreground">登录同步你的在学词书</p>
+      <template v-if="dataSource === 'local'">
+        <p class="text-sm font-semibold text-foreground">纯本地离线词库模式</p>
         <p class="text-xs leading-relaxed text-muted-foreground">
-          Vocap 不内置任何词库素材。登录你的账号后，将自动识别并同步当前正在学习的词书、计划与进度。
+          支持免登录导入 TXT / CSV / TSV / JSON / Anki (.apkg)
+          词库，所有词条与学习进度安全保存在本机 SQLite。
         </p>
-        <div class="mt-1 flex items-center gap-2">
+        <div class="mt-1 flex flex-wrap items-center justify-center gap-2">
+          <Button
+            variant="default"
+            size="sm"
+            data-act="welcome-local-import"
+            @click="emit('openSettings')"
+          >
+            导入本地词书
+          </Button>
+          <Button variant="outline" size="sm" @click="emit('switchToCloud')"> 切回云端账号 </Button>
+        </div>
+      </template>
+      <template v-else-if="!loggedIn">
+        <p class="text-sm font-semibold text-foreground">选择学习词源</p>
+        <p class="text-xs leading-relaxed text-muted-foreground">
+          Vocap
+          不内置任何词库素材。你可以登录账号同步在学词书，或切换纯本地离线模式直接导入自定义词库。
+        </p>
+        <div class="mt-1 flex flex-wrap items-center justify-center gap-2">
           <Button
             variant="default"
             size="sm"
             data-act="welcome-login"
             @click="emit('openSettings')"
           >
-            登录账号
+            登录云端账号
           </Button>
-          <Button variant="outline" size="sm" @click="emit('openDashboard')">浏览在线词库</Button>
+          <Button
+            variant="soft"
+            size="sm"
+            data-act="welcome-use-local"
+            @click="emit('switchToLocal')"
+          >
+            使用纯本地词库
+          </Button>
         </div>
       </template>
       <template v-else>

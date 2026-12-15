@@ -73,6 +73,7 @@ function onAppContextMenu(ev: MouseEvent): void {
       :skin="app.state.value.settings.skin"
       :word="app.currentWord.value"
       :logged-in="!!app.state.value.session"
+      :data-source="app.state.value.settings.dataSource"
       :accent="app.state.value.settings.accent"
       :learned-count="app.totalLearnedCount.value"
       :total-count="app.totalWordsCount.value"
@@ -89,6 +90,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         :word="app.currentWord.value"
         :detail="app.currentDetail.value"
         :logged-in="!!app.state.value.session"
+        :data-source="app.state.value.settings.dataSource"
         :book="app.state.value.book"
         :mode="app.mode.value"
         :tab="app.tab.value"
@@ -128,6 +130,14 @@ function onAppContextMenu(ev: MouseEvent): void {
         @open-settings="app.openSettingsTab('account')"
         @open-ai-settings="app.openSettingsTab('ai', true)"
         @open-ai-story="app.openAiStory(true)"
+        @switch-to-local="
+          async () => {
+            if (await app.switchDataSource('local')) {
+              app.openSettingsTab('account')
+            }
+          }
+        "
+        @switch-to-cloud="app.switchDataSource('cloud')"
         @collapse="collapseCard"
         @play-word="
           (acc) => app.currentWord.value && app.audio.playWord(app.currentWord.value, acc)
@@ -254,10 +264,12 @@ function onAppContextMenu(ev: MouseEvent): void {
 
       <DashboardDrawer
         v-if="app.activeDrawer.value === 'dashboard'"
+        :capabilities="app.state.value.capabilities"
         :session="app.state.value.session"
         :plan="app.state.value.plan"
         :dashboard="app.state.value.dashboard"
         :book="app.state.value.book"
+        :local-books="app.state.value.localBooks"
         :learned-count="app.totalLearnedCount.value"
         :total-count="app.totalWordsCount.value"
         :learned-today="app.learnedTodayCount.value"
@@ -275,12 +287,15 @@ function onAppContextMenu(ev: MouseEvent): void {
         @finish-daily="app.reportFinishDaily"
         @load-wordbooks="app.loadWordbooks"
         @switch-book="app.switchWordbook"
+        @switch-local-book="app.switchLocalWordbook"
+        @open-local-import="app.openSettingsTab('account', true)"
         @open-overview="app.openOverview(true)"
       />
 
       <OverviewDrawer
         v-if="app.activeDrawer.value === 'overview'"
         :session="app.state.value.session"
+        :data-source="app.state.value.settings.dataSource"
         :book="app.state.value.book"
         :words="app.state.value.words"
         :progress="app.state.value.progress"
@@ -361,9 +376,12 @@ function onAppContextMenu(ev: MouseEvent): void {
       <SettingsDrawer
         v-if="app.activeDrawer.value === 'settings'"
         :settings="app.state.value.settings"
+        :capabilities="app.state.value.capabilities"
         :preferences="app.state.value.preferences"
         :session="app.state.value.session"
         :plan="app.state.value.plan"
+        :book="app.state.value.book"
+        :local-books="app.state.value.localBooks"
         :cache="app.state.value.cache"
         :learned-count="app.totalLearnedCount.value"
         :total-count="app.totalWordsCount.value"
@@ -374,6 +392,10 @@ function onAppContextMenu(ev: MouseEvent): void {
         @preview-settings="app.previewSettings"
         @save-settings="app.saveSettings"
         @save-preferences="app.savePreferences"
+        @switch-data-source="app.switchDataSource"
+        @switch-local-book="app.switchLocalWordbook"
+        @delete-local-book="app.deleteLocalWordbook"
+        @local-imported="app.applyImportedState"
         @sync="app.syncNow"
         @logout="app.logout"
         @login-success="app.onLoginSuccess"

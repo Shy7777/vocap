@@ -37,6 +37,7 @@
 - 同步与统计：`loginSend`, `loginVerify`, `logout`, `syncPull`, `reportDuration`, `getDashboard`, `getOverview`, `exportOverview`, `signIn`, `updateDailyLearn`, `finishDailyPlan`
 - AI 增强层（BYOK）：`aiGetStatus`, `aiSetApiKey`, `aiTestConnection`, `aiClearCache`, `aiAbort`, `aiGetWordNote`, `aiGenerateWordNote`, `aiReviewSentence`, `aiSaveWordSentence`, `aiDeleteWordSentence`, `aiListStories`, `aiDeleteStory`, `aiGenerateStory`, `aiContextLookup`, `aiListNotebook`, `aiAddNotebook`, `aiRemoveNotebook`, `aiGetCoachReport`, `aiGenerateCoachReport`
 - 自定义 TTS 与 Edge-TTS：`ttsGetStatus`, `ttsSetApiKey`, `ttsClearCache`, `ttsSynthesize`, `ttsPrefetch`
+- 双底座与本地 SQLite 词库：`switchDataSource`, `localPickImportFile`, `localPreviewImport`, `localImportWordbook`, `localListWordbooks`, `localSwitchWordbook`, `localDeleteWordbook`, `localExportWordbook`, `localExportBackup`
 - 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onSelectSkin`, `onAiStream`, `onOpenAiLookup`
 
 ## 4. AI 本地增强层隔离设计
@@ -51,7 +52,15 @@
 - **并发去重与自动兜底**：相同合成参数在飞行中自动复用同一 Promise；主 TTS 失败且开启 `fallbackEdge` 时自动降级至 `Edge-TTS`，渲染层在全部在线引擎不可用时回退本机 `speechSynthesis`。
 - **密钥隔离**：独立 TTS API Key 经 `safeStorage` 加密存放在 `tts-secret.enc`（`0600`），勾选「复用 AI Key」时由主进程直接从 `VocapAiStore` 读取，绝不经由渲染进程中转。
 
-## 6. 本地皮肤
+## 6. 可插拔双底座架构 (`src/main/providers/`)
+
+- **目录物理隔离**：
+  - `src/main/providers/types.ts`：定义统一 `VocabProvider` 接口与 `ProviderCapabilities` 能力位。
+  - `src/main/providers/cloud/`：收口全部云端同步与解码模块（`sync.ts`、`bookLoader.ts`、`assets.ts`），与本地底座零耦合。
+  - `src/main/providers/local/`：纯本地离线底座（`localDb.ts` 基于 `node:sqlite` + WAL、`importer.ts` 多格式解析器、`localProvider.ts`），独立落盘在 `userData/local/vocap.db`。
+- **数据隔离与跨底座复用**：云端与本地的词书、学习进度与每日统计完全隔离存储；AI 精讲（`userData/ai/`）与 TTS 音频缓存（`userData/cache/tts/`）天然跨底座共享。
+
+## 7. 本地皮肤
 
 `src/shared/skins.ts` 定义皮肤选项。设置页和原生菜单共用 `saveSettings`，只更新本机 `settings.json` 的 `skin` 字段。缺失或未知值按 `default` 处理。菜单通过 `onSelectSkin` 通知渲染层，避免重新初始化学习队列。
 
