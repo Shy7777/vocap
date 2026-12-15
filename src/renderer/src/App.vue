@@ -43,6 +43,16 @@ const rootStyle = computed(() => {
   }
 })
 
+watch(
+  rootStyle,
+  (vars) => {
+    const style = document.documentElement.style
+    style.setProperty('--lexis-capsule-alpha', vars['--lexis-capsule-alpha'])
+    style.setProperty('--lexis-card-alpha', vars['--lexis-card-alpha'])
+  },
+  { immediate: true }
+)
+
 function collapseCard(): void {
   void window.api.setCollapsed(true)
 }

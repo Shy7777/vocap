@@ -2,7 +2,7 @@
    Keep the root transparent. Menus mounted under body share these colors. */
 :root[data-skin='dingtalk'] {
   color-scheme: light;
-  --dt-chrome: #f2f3f5;
+  --dt-chrome: rgb(242 243 245 / var(--lexis-card-alpha, 0.92));
   --dt-search: #e3e5e8;
   --dt-search-hover: #d9dce0;
   --dt-sub: #9a9da3;
@@ -17,10 +17,10 @@
   --background: #f7f8fa;
   --foreground: #171a1d;
   --contrast: var(--foreground);
-  --surface: #fff;
+  --surface: rgb(255 255 255 / var(--lexis-card-alpha, 0.92));
   --card: var(--surface);
   --card-foreground: var(--foreground);
-  --popover: var(--surface);
+  --popover: #ffffff;
   --popover-foreground: var(--foreground);
   --primary: #0089ff;
   --primary-foreground: #fff;
@@ -40,7 +40,7 @@
   --toolbar: var(--surface);
   --footer: var(--surface);
   --well: var(--surface);
-  --sheet: var(--surface);
+  --sheet: #ffffff;
   --scrim: rgb(23 26 29 / 36%);
   --progress-end: var(--primary);
   --glow: 0, 137, 255;
@@ -80,12 +80,10 @@
   }
 
   .lexis-capsule-surface {
-    background: rgb(255 255 255 / calc(0.72 + var(--lexis-capsule-alpha, 0.82) * 0.27));
-    border-color: var(--line);
+    background: rgb(255 255 255 / var(--lexis-capsule-alpha, 0.82));
+    border-color: rgb(23 26 29 / calc(var(--lexis-capsule-alpha, 0.82) * 0.1 + 0.06));
     border-radius: 10px;
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 95%),
-      0 4px 14px rgb(23 26 29 / 12%);
+    box-shadow: none;
   }
 
   .lexis-capsule-surface:hover {
@@ -94,10 +92,10 @@
 
   .lexis-card-surface,
   .lexis-drawer-surface {
-    background: rgb(247 248 250 / calc(0.76 + var(--lexis-card-alpha, 0.92) * 0.23));
+    background: rgb(247 248 250 / var(--lexis-card-alpha, 0.92));
     border-color: var(--line);
     border-radius: 12px;
-    box-shadow: 0 12px 32px rgb(23 26 29 / 12%);
+    box-shadow: none;
   }
 
   .lexis-topbar,
@@ -159,6 +157,7 @@
 
   .lexis-settings .lexis-topbar,
   .lexis-learning-toolbar {
+    background: transparent;
     border-bottom: 0;
   }
 
@@ -445,6 +444,6 @@
 
   .lexis-dialog {
     border-radius: 12px;
-    background: var(--surface);
+    background: var(--popover);
   }
 }

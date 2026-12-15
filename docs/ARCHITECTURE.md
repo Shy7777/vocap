@@ -68,6 +68,6 @@
 
 `src/shared/skins.ts` 定义皮肤选项。设置页和原生菜单共用 `saveSettings`，只更新本机 `settings.json` 的 `skin` 字段。缺失或未知值按 `default` 处理。菜单通过 `onSelectSkin` 通知渲染层，避免重新初始化学习队列。
 
-渲染层将 `data-skin` 设在文档根节点并同步切换 `.dark` 类，让挂载到 `body` 的下拉菜单同步换肤。浅色清透皮肤使用 `assets/light.css`（保留圆润浮窗布局与琥珀色主调），钉钉浅色皮肤使用 `assets/dingtalk.css`（L 型顶栏+侧栏布局与钉钉蓝主调）；两款浅色皮肤均启用浅色原生菜单与高亮度白底不透明度保底，切回默认时恢复系统深色菜单配色。
+渲染层将 `data-skin` 设在文档根节点并同步切换 `.dark` 类，同时将 `--lexis-capsule-alpha` / `--lexis-card-alpha` 同步到 `:root`，让三套皮肤的胶囊、卡片与挂载到 `body` 的下拉菜单都能实时响应换肤与透明度调节。浅色清透皮肤使用 `assets/light.css`（保留圆润浮窗布局与琥珀色主调），钉钉浅色皮肤使用 `assets/dingtalk.css`（L 型顶栏+侧栏布局与钉钉蓝主调）；两款浅色皮肤均启用浅色原生菜单，切回默认时恢复系统深色菜单配色。
 
 在有图形桌面的环境中运行 `pnpm test:skins`，可用临时用户目录验证旧配置、切换、重启及恢复默认。
