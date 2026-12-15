@@ -102,6 +102,7 @@ let bootstrapPromise: Promise<void> | null = null
 let collapsed = true
 let hideByBoss = false
 let overlayOpen = false
+let nativeDialogOpen = false
 let walkmanActive = false
 let walkmanPlaying = false
 let isDragging = false
@@ -192,6 +193,43 @@ function targetBounds(size: { w: number; h: number }): Electron.Rectangle {
   x = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - size.w - 8))
   y = Math.max(wa.y + 8, Math.min(y, wa.y + wa.height - size.h - 8))
   return { x, y, width: size.w, height: size.h }
+}
+
+function uniqueFilePath(dir: string, stem: string, ext: string): string {
+  const first = path.join(dir, `${stem}${ext}`)
+  if (!fs.existsSync(first)) return first
+  for (let i = 2; i < 1000; i++) {
+    const cand = path.join(dir, `${stem}-${i}${ext}`)
+    if (!fs.existsSync(cand)) return cand
+  }
+  return path.join(dir, `${stem}-${Date.now()}${ext}`)
+}
+
+async function runSaveDialog(opts: SaveDialogOptions): Promise<Electron.SaveDialogReturnValue> {
+  nativeDialogOpen = true
+  try {
+    // On macOS, omit parent `win` so Finder opens a full-size dialog instead of a Sheet clipped to our 420px floating panel
+    if (process.platform === 'darwin' || !win || win.isDestroyed()) {
+      return await dialog.showSaveDialog(opts)
+    }
+    return await dialog.showSaveDialog(win, opts)
+  } finally {
+    nativeDialogOpen = false
+  }
+}
+
+async function runOpenDialog(
+  opts: Electron.OpenDialogOptions
+): Promise<Electron.OpenDialogReturnValue> {
+  nativeDialogOpen = true
+  try {
+    if (process.platform === 'darwin' || !win || win.isDestroyed()) {
+      return await dialog.showOpenDialog(opts)
+    }
+    return await dialog.showOpenDialog(win, opts)
+  } finally {
+    nativeDialogOpen = false
+  }
 }
 
 function send(channel: string, data: unknown): void {
@@ -1146,6 +1184,7 @@ function createWindow(): void {
     if (
       !collapsed &&
       !overlayOpen &&
+      !nativeDialogOpen &&
       !isDragging &&
       !process.env.SNAP &&
       !store.settings.hoverExpand &&
@@ -1903,10 +1942,7 @@ function registerIpc(): void {
           filters: [{ name: 'JSON', extensions: ['json'] }],
           properties: ['createDirectory', 'showOverwriteConfirmation']
         }
-        const res =
-          win && !win.isDestroyed()
-            ? await dialog.showSaveDialog(win, opts)
-            : await dialog.showSaveDialog(opts)
+        const res = await runSaveDialog(opts)
         if (res.canceled || !res.filePath) return { ok: true, canceled: true }
         filePath = res.filePath
       }
@@ -2083,10 +2119,7 @@ function registerIpc(): void {
         { name: '所有文件', extensions: ['*'] }
       ]
     }
-    const res =
-      win && !win.isDestroyed()
-        ? await dialog.showOpenDialog(win, opts)
-        : await dialog.showOpenDialog(opts)
+    const res = await runOpenDialog(opts)
     if (res.canceled || !res.filePaths?.length) {
       return { ok: true, canceled: true }
     }
@@ -2155,10 +2188,7 @@ function registerIpc(): void {
         filters: [{ name: 'JSON', extensions: ['json'] }],
         properties: ['createDirectory', 'showOverwriteConfirmation']
       }
-      const res =
-        win && !win.isDestroyed()
-          ? await dialog.showSaveDialog(win, opts)
-          : await dialog.showSaveDialog(opts)
+      const res = await runSaveDialog(opts)
       if (res.canceled || !res.filePath) return { ok: true, canceled: true }
       await fs.promises.writeFile(res.filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf-8')
       return { ok: true, path: res.filePath }
@@ -2186,10 +2216,7 @@ function registerIpc(): void {
           filters: [{ name: 'JSON', extensions: ['json'] }],
           properties: ['createDirectory', 'showOverwriteConfirmation']
         }
-        const res =
-          win && !win.isDestroyed()
-            ? await dialog.showSaveDialog(win, opts)
-            : await dialog.showSaveDialog(opts)
+        const res = await runSaveDialog(opts)
         if (res.canceled || !res.filePath) return { ok: true, canceled: true }
         filePath = res.filePath
       }
@@ -2212,10 +2239,7 @@ function registerIpc(): void {
           properties: ['openFile'],
           filters: [{ name: 'JSON 备份', extensions: ['json'] }]
         }
-        const res =
-          win && !win.isDestroyed()
-            ? await dialog.showOpenDialog(win, opts)
-            : await dialog.showOpenDialog(opts)
+        const res = await runOpenDialog(opts)
         if (res.canceled || !res.filePaths[0]) return { ok: true, canceled: true }
         filePath = res.filePaths[0]
       }
@@ -2341,10 +2365,7 @@ function registerIpc(): void {
       buttonLabel: '选择此文件夹',
       properties: ['openDirectory', 'createDirectory']
     }
-    const res =
-      win && !win.isDestroyed()
-        ? await dialog.showOpenDialog(win, opts)
-        : await dialog.showOpenDialog(opts)
+    const res = await runOpenDialog(opts)
     if (res.canceled || !res.filePaths[0]) return { ok: true, canceled: true }
     store.settings.localSync = {
       ...store.settings.localSync,
@@ -2425,9 +2446,10 @@ function registerIpc(): void {
             .replace(/[\\/:*?"<>|]/g, '_')
             .slice(0, 60)
           const now = new Date()
-          const defaultPath = path.join(
+          const defaultPath = uniqueFilePath(
             app.getPath('downloads'),
-            `${safeTitle}-默写纸-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.pdf`
+            `${safeTitle}-默写纸-${params.words.length}词-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`,
+            '.pdf'
           )
           const opts: SaveDialogOptions = {
             title: '导出可打印单词默写纸 (PDF)',
@@ -2436,10 +2458,7 @@ function registerIpc(): void {
             filters: [{ name: 'PDF 文档', extensions: ['pdf'] }],
             properties: ['createDirectory', 'showOverwriteConfirmation']
           }
-          const res =
-            win && !win.isDestroyed()
-              ? await dialog.showSaveDialog(win, opts)
-              : await dialog.showSaveDialog(opts)
+          const res = await runSaveDialog(opts)
           if (res.canceled || !res.filePath) return { ok: true, canceled: true }
           targetPath = res.filePath
         }
@@ -2469,10 +2488,7 @@ function registerIpc(): void {
           { name: '所有文件', extensions: ['*'] }
         ]
       }
-      const res =
-        win && !win.isDestroyed()
-          ? await dialog.showOpenDialog(win, opts)
-          : await dialog.showOpenDialog(opts)
+      const res = await runOpenDialog(opts)
       if (res.canceled || !res.filePaths[0]) {
         return { ok: true, canceled: true }
       }
@@ -2596,7 +2612,7 @@ app.whenReady().then(() => {
         setCollapsed(false)
         enterAt = 0
       }
-    } else if (!collapsed && !inside && !overlayOpen && !process.env.SNAP) {
+    } else if (!collapsed && !inside && !overlayOpen && !nativeDialogOpen && !process.env.SNAP) {
       enterAt = 0
       if (!leaveAt) {
         leaveAt = Date.now()
