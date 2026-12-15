@@ -54,6 +54,7 @@ import AiSettingsTab from './AiSettingsTab.vue'
 import TtsSettingsTab from './TtsSettingsTab.vue'
 import StudyKeybindingsCard from './StudyKeybindingsCard.vue'
 import LocalSourcePanel from './LocalSourcePanel.vue'
+import DictSettingsCard from './DictSettingsCard.vue'
 
 const props = defineProps<{
   settings: Settings
@@ -769,9 +770,15 @@ onUnmounted(() => {
           </Card>
         </TabsContent>
 
-        <!-- Tab 3: Study Preferences (POST 2/report/bb/preference) -->
+        <!-- Tab 3: Study Preferences & General Dictionary -->
         <TabsContent value="prefs" class="space-y-3">
+          <DictSettingsCard
+            :online-dict-fallback="settings.onlineDictFallback ?? true"
+            @update:online-dict-fallback="(v) => emit('saveSettings', { onlineDictFallback: v })"
+          />
+
           <div
+            v-if="!isLocal"
             class="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/[0.07] px-3 py-2 text-[11px]"
           >
             <span class="flex items-center gap-1.5 text-foreground/90">

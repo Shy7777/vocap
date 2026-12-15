@@ -40,6 +40,7 @@ import { registerAiIpc } from './aiIpc'
 import { VocapTtsService } from './ttsService'
 import { registerTtsIpc } from './ttsIpc'
 import { buildOverviewExport } from './overview-export'
+import { GeneralDictService } from './dictService'
 
 // Keep userData path consistent ('vocap') across platforms while displaying 'Vocap' in OS menus, Dock, and Force Quit
 const hasCustomUserData = process.argv.some((a) => a.startsWith('--user-data-dir'))
@@ -81,6 +82,7 @@ const aiStore = new VocapAiStore()
 const aiClient = new VocapAiClient()
 const ttsService = new VocapTtsService()
 const localProvider = new LocalVocabProvider()
+const dictService = new GeneralDictService()
 let assets: VocapAssets
 
 function isLocalMode(): boolean {
@@ -1436,11 +1438,22 @@ function registerIpc(): void {
   ipcMain.handle('get-detail', (_e, id: number) =>
     isLocalMode() ? localProvider.getDetail(id) : assets.getDetail(id)
   )
-  ipcMain.handle('lookup-word', (_e, word: string) => {
+  ipcMain.handle('lookup-word', async (_e, word: string) => {
     if (isLocalMode()) {
-      return localProvider.lookupWord(word)
+      const inLocal = await localProvider.lookupWord(word)
+      if (inLocal && inLocal.senses.length) return inLocal
+      const inEcdict = dictService.lookupEcdict(word)
+      if (inEcdict) return inEcdict
+      const inCache = dictService.lookupCache(word)
+      if (inCache) return inCache
+      if (store.settings.onlineDictFallback) {
+        const online = await dictService.lookupOnlineYoudao(word)
+        if (online) return online
+      }
+      return inLocal
     }
-    return assets.lookupWord(word, async (words) => {
+
+    const cloudHit = await assets.lookupWord(word, async (words) => {
       // Use guest client for dictionary ZPK lookup so it works offline-of-login and never touches user session tokens
       const guest = new LexisClient({
         uid: '0',
@@ -1453,6 +1466,17 @@ function registerIpc(): void {
       }
       return r.zpks
     })
+    if (cloudHit && cloudHit.senses.length) return cloudHit
+
+    const inEcdict = dictService.lookupEcdict(word)
+    if (inEcdict) return inEcdict
+    const inCache = dictService.lookupCache(word)
+    if (inCache) return inCache
+    if (store.settings.onlineDictFallback) {
+      const online = await dictService.lookupOnlineYoudao(word)
+      if (online) return online
+    }
+    return cloudHit
   })
   ipcMain.handle('get-audio', (_e, { id, kind }: { id: number; kind: AccentType }) =>
     isLocalMode() ? localProvider.getAudioBase64(id, kind) : assets.getAudioBase64(id, kind)
@@ -2118,6 +2142,43 @@ function registerIpc(): void {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })
+
+  // General Dictionary & Offline MIT ECDICT IPC
+  ipcMain.handle('dict-get-status', () => dictService.getEcdictStatus())
+  ipcMain.handle('dict-download-ecdict', () =>
+    dictService.downloadEcdict((ev) => {
+      send('dict-progress', ev)
+    })
+  )
+  ipcMain.handle('dict-cancel-ecdict', () => dictService.cancelDownload())
+  ipcMain.handle('dict-import-ecdict-file', async () => {
+    try {
+      const opts = {
+        title: '导入离线开源词典（ECDICT ecdict.csv / stardict.db）',
+        properties: ['openFile' as const],
+        filters: [
+          { name: 'ECDICT 词典文件', extensions: ['csv', 'db', 'sqlite', 'sqlite3'] },
+          { name: '所有文件', extensions: ['*'] }
+        ]
+      }
+      const res =
+        win && !win.isDestroyed()
+          ? await dialog.showOpenDialog(win, opts)
+          : await dialog.showOpenDialog(opts)
+      if (res.canceled || !res.filePaths[0]) {
+        return { ok: true, canceled: true }
+      }
+      return dictService.importEcdictFromFile(res.filePaths[0], (ev) => {
+        send('dict-progress', ev)
+      })
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle('dict-remove-ecdict', () => ({
+    ok: true,
+    status: dictService.removeEcdict()
+  }))
 }
 
 // ---------------- App Lifecycle ----------------
@@ -2262,6 +2323,7 @@ app.on('will-quit', () => {
     void pushDuration(activeMs, activeSince || Date.now() - activeMs)
   }
   localProvider.flush()
+  dictService.close()
 })
 
 app.on('window-all-closed', () => {

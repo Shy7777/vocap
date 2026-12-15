@@ -95,10 +95,11 @@ export const DEFAULT_KEYBINDINGS: Settings['keybindings'] = {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 10,
+  settingsVersion: 11,
   dataSource: 'cloud',
   fsrsRetention: 0.9,
   fsrsQueueOrder: 'mix',
+  onlineDictFallback: true,
   passThrough: false,
   hoverExpand: false,
   capsuleOpacity: 0.82,
@@ -293,8 +294,14 @@ export class VocapStore {
       }
       migrated = true
     }
+    if (ver < 11) {
+      if (typeof rawSettings.onlineDictFallback !== 'boolean') {
+        this.settings.onlineDictFallback = true
+      }
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 10
+      this.settings.settingsVersion = 11
       this.saveSettings()
     }
 

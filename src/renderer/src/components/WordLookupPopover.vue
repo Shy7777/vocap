@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Volume2, X } from '@lucide/vue'
-import type { AccentType, DictLookupResult } from '@shared/types'
+import type { AccentType, DictLookupResult, DictLookupSource } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import { Card } from '@renderer/components/ui/card'
 
@@ -13,6 +13,14 @@ const emit = defineEmits<{
   close: []
   speak: [text: string, key: string, lemma?: string, accentOverride?: AccentType]
 }>()
+
+const SOURCE_LABELS: Record<DictLookupSource, string> = {
+  book: '词书',
+  'local-books': '本地词库',
+  ecdict: 'ECDICT 离线',
+  cloud: '云端词典',
+  youdao: '有道词典'
+}
 </script>
 
 <template>
@@ -48,6 +56,13 @@ const emit = defineEmits<{
             <span>美</span>
             <Volume2 class="h-2.5 w-2.5 text-primary" />
           </button>
+          <span
+            v-if="lookedUp.source"
+            data-lookup-source="true"
+            class="rounded bg-white/[0.06] px-1.5 py-0.5 text-[9.5px] text-muted-foreground/85"
+          >
+            {{ SOURCE_LABELS[lookedUp.source] }}
+          </span>
         </div>
         <div v-if="lookedUp.senses.length" class="mt-1.5 space-y-0.5">
           <div

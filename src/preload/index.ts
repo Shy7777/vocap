@@ -7,6 +7,7 @@ import type {
   AiStreamEvent,
   AppState,
   DataSourceMode,
+  EcdictProgressEvent,
   LexisApi,
   OverviewData,
   Settings,
@@ -163,6 +164,12 @@ const api: LexisApi = {
   localDeleteWordbook: (bookId: number) => ipcRenderer.invoke('local-delete-wordbook', bookId),
   localExportWordbook: (bookId: number) => ipcRenderer.invoke('local-export-wordbook', bookId),
   localExportBackup: () => ipcRenderer.invoke('local-export-backup'),
+  // General Dictionary & Offline MIT ECDICT
+  dictGetStatus: () => ipcRenderer.invoke('dict-get-status'),
+  dictDownloadEcdict: () => ipcRenderer.invoke('dict-download-ecdict'),
+  dictCancelEcdict: () => ipcRenderer.invoke('dict-cancel-ecdict'),
+  dictImportEcdictFile: () => ipcRenderer.invoke('dict-import-ecdict-file'),
+  dictRemoveEcdict: () => ipcRenderer.invoke('dict-remove-ecdict'),
   // Events
   onInit: (fn: (state: AppState) => void) => subscribe<AppState>('init', fn),
   onWordsUpdated: (fn: (patches: WordMetaPatch[]) => void) =>
@@ -173,7 +180,9 @@ const api: LexisApi = {
     subscribe<'toggle' | 'next'>('walkman-cmd', fn),
   onOpenSettings: (fn: () => void) => subscribe<void>('open-settings', fn),
   onAiStream: (fn: (ev: AiStreamEvent) => void) => subscribe<AiStreamEvent>('ai-stream', fn),
-  onOpenAiLookup: (fn: (text: string) => void) => subscribe<string>('open-ai-lookup', fn)
+  onOpenAiLookup: (fn: (text: string) => void) => subscribe<string>('open-ai-lookup', fn),
+  onDictProgress: (fn: (ev: EcdictProgressEvent) => void) =>
+    subscribe<EcdictProgressEvent>('dict-progress', fn)
 }
 
 contextBridge.exposeInMainWorld('api', api)

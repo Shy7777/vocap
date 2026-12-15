@@ -38,7 +38,8 @@
 - AI 增强层（BYOK）：`aiGetStatus`, `aiSetApiKey`, `aiTestConnection`, `aiClearCache`, `aiAbort`, `aiGetWordNote`, `aiGenerateWordNote`, `aiReviewSentence`, `aiSaveWordSentence`, `aiDeleteWordSentence`, `aiListStories`, `aiDeleteStory`, `aiGenerateStory`, `aiContextLookup`, `aiListNotebook`, `aiAddNotebook`, `aiRemoveNotebook`, `aiGetCoachReport`, `aiGenerateCoachReport`
 - 自定义 TTS 与 Edge-TTS：`ttsGetStatus`, `ttsSetApiKey`, `ttsClearCache`, `ttsSynthesize`, `ttsPrefetch`
 - 双底座与本地 SQLite 词库：`switchDataSource`, `localPickImportFile`, `localPreviewImport`, `localImportWordbook`, `localListWordbooks`, `localSwitchWordbook`, `localDeleteWordbook`, `localExportWordbook`, `localExportBackup`
-- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onAiStream`, `onOpenAiLookup`
+- 通用查词与离线 ECDICT：`dictGetStatus`, `dictDownloadEcdict`, `dictCancelEcdict`, `dictImportEcdictFile`, `dictRemoveEcdict`
+- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onAiStream`, `onOpenAiLookup`, `onDictProgress`
 
 ## 4. AI 本地增强层隔离设计
 

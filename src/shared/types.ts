@@ -91,6 +91,8 @@ export type DetailTab = 'senses' | 'ex' | 'phr' | 'root' | 'fam' | 'syn' | 'ai'
 export type WordMark = 'known' | 'familiar' | 'fuzzy' | 'unknown'
 export type QueueScope = 'daily' | 'favs' | 'all'
 
+export type DictLookupSource = 'book' | 'local-books' | 'ecdict' | 'cloud' | 'youdao'
+
 export interface DictLookupResult {
   query: string
   word: string
@@ -98,7 +100,27 @@ export interface DictLookupResult {
   us: string
   uk: string
   senses: WordSense[]
+  source?: DictLookupSource
   error?: string
+}
+
+export interface EcdictStatus {
+  installed: boolean
+  wordCount: number
+  dbBytes: number
+  downloading: boolean
+  phase?: 'idle' | 'downloading' | 'indexing' | 'done' | 'error'
+  percent?: number
+  message?: string
+}
+
+export interface EcdictProgressEvent {
+  phase: 'downloading' | 'indexing' | 'done' | 'error'
+  downloadedBytes: number
+  totalBytes: number
+  indexedWords: number
+  percent: number
+  message?: string
 }
 
 export type WalkmanMode = 'basic' | 'advanced' | 'fast'
@@ -404,6 +426,7 @@ export interface Settings {
   dataSource: DataSourceMode
   fsrsRetention: number
   fsrsQueueOrder: FsrsQueueOrder
+  onlineDictFallback: boolean
   passThrough: boolean
   hoverExpand: boolean
   capsuleOpacity: number
@@ -796,6 +819,17 @@ export interface LexisApi {
     path?: string
     error?: string
   }>
+  // General Dictionary & Offline MIT ECDICT
+  dictGetStatus: () => Promise<EcdictStatus>
+  dictDownloadEcdict: () => Promise<{ ok: boolean; status?: EcdictStatus; error?: string }>
+  dictCancelEcdict: () => Promise<boolean>
+  dictImportEcdictFile: () => Promise<{
+    ok: boolean
+    canceled?: boolean
+    status?: EcdictStatus
+    error?: string
+  }>
+  dictRemoveEcdict: () => Promise<{ ok: boolean; status?: EcdictStatus }>
   // Main -> renderer events (return unsubscribe function)
   onInit: (fn: (state: AppState) => void) => () => void
   onWordsUpdated: (fn: (patches: WordMetaPatch[]) => void) => () => void
@@ -805,4 +839,5 @@ export interface LexisApi {
   onOpenSettings: (fn: () => void) => () => void
   onAiStream: (fn: (ev: AiStreamEvent) => void) => () => void
   onOpenAiLookup: (fn: (text: string) => void) => () => void
+  onDictProgress: (fn: (ev: EcdictProgressEvent) => void) => () => void
 }

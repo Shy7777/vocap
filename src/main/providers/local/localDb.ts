@@ -32,6 +32,7 @@ import {
   scheduleFsrs
 } from '@shared/fsrs'
 import type { ParsedImportBook } from './importer'
+import { buildLookupCandidates, cleanLookupQuery } from '../../dictService'
 
 function parseYmdToStartTs(ymd?: string | null): number {
   if (!ymd || !/^\d{8}$/.test(ymd)) return 0
@@ -62,31 +63,6 @@ function safeJson<T>(raw: unknown, fallback: T): T {
   } catch {
     return fallback
   }
-}
-
-function stemCandidates(low: string): string[] {
-  const out: string[] = [low]
-  const push = (w: string): void => {
-    const c = w.trim().toLowerCase()
-    if (c && c.length >= 2 && !out.includes(c)) out.push(c)
-  }
-  if (low.endsWith('ies') && low.length > 4) push(`${low.slice(0, -3)}y`)
-  if (low.endsWith('ied') && low.length > 4) push(`${low.slice(0, -3)}y`)
-  if (low.endsWith('es') && low.length > 3) {
-    push(low.slice(0, -2))
-    push(low.slice(0, -1))
-  } else if (low.endsWith('s') && low.length > 3) {
-    push(low.slice(0, -1))
-  }
-  if (low.endsWith('ed') && low.length > 4) {
-    push(low.slice(0, -1))
-    push(low.slice(0, -2))
-  }
-  if (low.endsWith('ing') && low.length > 5) {
-    push(low.slice(0, -3))
-    push(`${low.slice(0, -3)}e`)
-  }
-  return out
 }
 
 export class LocalVocapDb {
@@ -555,23 +531,28 @@ export class LocalVocapDb {
   }
 
   lookupWord(query: string): DictLookupResult | null {
-    const clean = query.trim()
+    const clean = cleanLookupQuery(query)
     if (!clean) return null
+    const low = clean.toLowerCase()
     const db = this.ensureDb()
     const stmt = db.prepare(
       'SELECT word, us, uk, senses_json FROM words WHERE word_lower = ? ORDER BY length(senses_json) DESC LIMIT 1'
     )
-    for (const cand of stemCandidates(clean.toLowerCase())) {
+    for (const cand of buildLookupCandidates(clean)) {
       const r = stmt.get(cand) as Record<string, unknown> | undefined
       if (r) {
         const senses = safeJson<WordSense[]>(r.senses_json, [])
         if (senses.length || r.us || r.uk) {
+          const w = String(r.word || clean)
+          const wLow = w.toLowerCase()
           return {
             query: clean,
-            word: String(r.word || clean),
+            word: w,
+            lemma: wLow !== low && wLow !== `${low}.` ? wLow : undefined,
             us: String(r.us || ''),
             uk: String(r.uk || ''),
-            senses
+            senses,
+            source: 'local-books'
           }
         }
       }
