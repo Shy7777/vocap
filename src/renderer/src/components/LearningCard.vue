@@ -10,11 +10,13 @@ import {
   Library,
   Plus,
   Settings as SettingsIcon,
+  Sparkles,
   Star,
   Volume2
 } from '@lucide/vue'
 import type {
   AccentType,
+  AiConfig,
   BookMeta,
   DetailTab,
   QueueScope,
@@ -55,6 +57,7 @@ const props = defineProps<{
   exRate: number
   showExampleImage: boolean
   playingKey: string | null
+  aiConfig?: AiConfig
   queueIndex: number
   queueLength: number
   registerEscHandler?: (fn: () => boolean) => () => void
@@ -74,6 +77,8 @@ const emit = defineEmits<{
   openDashboard: []
   openWalkman: []
   openSettings: []
+  openAiSettings: []
+  openAiStory: []
   collapse: []
   playWord: [accent: AccentType]
   playUrl: [url: string, key: string, fallbackText?: string]
@@ -296,6 +301,17 @@ const { onHeaderMouseDown } = useWindowDrag()
           加量 {{ dailyGoal }}
         </Button>
         <Button
+          v-if="aiConfig?.enabled"
+          variant="soft"
+          size="xs"
+          class="h-6 px-1.5 text-[10.5px]"
+          data-act="banner-ai-story"
+          @click="emit('openAiStory')"
+        >
+          <Sparkles class="h-2.5 w-2.5" />
+          AI 串词
+        </Button>
+        <Button
           variant="soft"
           size="xs"
           class="h-6 px-1.5 text-[10.5px]"
@@ -333,11 +349,13 @@ const { onHeaderMouseDown } = useWindowDrag()
       :ex-rate="exRate"
       :show-example-image="showExampleImage"
       :playing-key="playingKey"
+      :ai-config="aiConfig"
       :register-esc-handler="registerEscHandler"
       @update:tab="(t) => emit('update:tab', t)"
       @reveal="emit('reveal')"
       @play-url="(url, key, fallbackText) => emit('playUrl', url, key, fallbackText)"
       @speak="(text, key, lemma, acc) => emit('speak', text, key, lemma, acc)"
+      @open-ai-settings="emit('openAiSettings')"
     />
     <div
       v-else

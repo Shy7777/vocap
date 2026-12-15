@@ -17,6 +17,7 @@ import {
 } from '@lucide/vue'
 import type {
   AccentType,
+  AiConfig,
   CacheStats,
   SessionPublic,
   Settings,
@@ -39,6 +40,7 @@ import {
 } from '@renderer/components/ui/select'
 import { formatBytes } from '@renderer/utils/date'
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
+import AiSettingsTab from './AiSettingsTab.vue'
 
 const props = defineProps<{
   settings: Settings
@@ -50,6 +52,7 @@ const props = defineProps<{
   totalCount: number
   syncing: boolean
   appVersion?: string
+  initialTab?: 'account' | 'window' | 'prefs' | 'ai'
 }>()
 
 const emit = defineEmits<{
@@ -74,7 +77,7 @@ function onOpacityCommit(key: 'capsuleOpacity' | 'cardOpacity', values?: number[
   emit('saveSettings', { [key]: Math.round(pct) / 100 })
 }
 
-const activeTab = ref('account')
+const activeTab = ref(props.initialTab || 'account')
 const exporting = ref(false)
 const exportMsg = ref('')
 const exportErr = ref(false)
@@ -209,6 +212,10 @@ function togglePref(key: keyof StudyPreferences, checked: boolean): void {
   emit('savePreferences', { [key]: checked ? '1' : '0' } as Partial<StudyPreferences>)
 }
 
+function saveAiConfig(partial: Partial<AiConfig>): void {
+  emit('saveSettings', { ai: { ...props.settings.ai, ...partial } })
+}
+
 function resetPos(): void {
   void window.api.resetPosition()
 }
@@ -240,10 +247,13 @@ onUnmounted(() => {
 
     <Tabs v-model="activeTab" class="flex min-h-0 flex-1 flex-col">
       <div class="px-4 pt-3">
-        <TabsList class="grid w-full grid-cols-3">
-          <TabsTrigger value="account">账号同步</TabsTrigger>
-          <TabsTrigger value="window">窗口交互</TabsTrigger>
-          <TabsTrigger value="prefs">学习偏好</TabsTrigger>
+        <TabsList class="grid w-full grid-cols-4">
+          <TabsTrigger value="account" class="px-1 text-[11.5px]">账号</TabsTrigger>
+          <TabsTrigger value="window" class="px-1 text-[11.5px]">窗口</TabsTrigger>
+          <TabsTrigger value="prefs" class="px-1 text-[11.5px]">偏好</TabsTrigger>
+          <TabsTrigger value="ai" data-act="settings-tab-ai" class="px-1 text-[11.5px]">
+            AI 增强
+          </TabsTrigger>
         </TabsList>
       </div>
 
@@ -690,6 +700,11 @@ onUnmounted(() => {
             <CloudUpload class="h-3.5 w-3.5" />
             立即全量上报学习偏好
           </Button>
+        </TabsContent>
+
+        <!-- Tab 4: AI Enhancement (BYOK) -->
+        <TabsContent value="ai">
+          <AiSettingsTab :config="settings.ai" :is-mac="isMac" @save-ai="saveAiConfig" />
         </TabsContent>
       </div>
     </Tabs>

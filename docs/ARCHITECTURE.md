@@ -31,7 +31,14 @@
 
 - 状态与词书：`getState`, `getWordbooks`, `switchWordbook`, `prefetchWords`
 - 词条与音频：`getDetail`, `lookupWord`, `getAudio`, `getAlphabet`, `fetchRemoteAudio`, `synthesizeTts`
-- 窗口控制：`setCollapsed`, `wantMouse`, `settingsOpen`, `walkmanState`, `setDragging`, `fitCapsuleWidth`, `getBounds`, `moveWindow`, `resize`, `resetPosition`, `toggleBoss`, `openExternal`
+- 窗口控制：`setCollapsed`, `wantMouse`, `settingsOpen`, `walkmanState`, `setDragging`, `fitCapsuleWidth`, `getBounds`, `moveWindow`, `resize`, `resetPosition`, `toggleBoss`, `quitApp`, `showContextMenu`, `openExternal`
 - 学习与设置：`mark`, `fav`, `saveSettings`, `savePreferences`
 - 同步与统计：`loginSend`, `loginVerify`, `logout`, `syncPull`, `reportDuration`, `getDashboard`, `getOverview`, `exportOverview`, `signIn`, `updateDailyLearn`, `finishDailyPlan`
-- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`
+- AI 增强层（BYOK）：`aiGetStatus`, `aiSetApiKey`, `aiTestConnection`, `aiClearCache`, `aiAbort`, `aiGetWordNote`, `aiGenerateWordNote`, `aiReviewSentence`, `aiSaveWordSentence`, `aiDeleteWordSentence`, `aiListStories`, `aiDeleteStory`, `aiGenerateStory`, `aiContextLookup`, `aiListNotebook`, `aiAddNotebook`, `aiRemoveNotebook`, `aiGetCoachReport`, `aiGenerateCoachReport`
+- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onAiStream`, `onOpenAiLookup`
+
+## 4. AI 本地增强层隔离设计
+
+- **独立模块**：`src/main/aiClient.ts`（零依赖原生 `fetch` + SSE + `AbortController`）、`src/main/aiStore.ts`、`src/main/aiPrompts.ts`、`src/main/aiIpc.ts`。
+- **密钥隔离**：API Key 仅通过 `safeStorage` 加密存放在 `ai-secret.enc`（`0600`），不写入 `settings.json`，渲染进程只获取脱敏掩码。
+- **本地目录**：词条精讲、串词短文、AI 生词本与复盘缓存均存在 `userData/ai/`，与官方词书及云端同步队列完全隔离。

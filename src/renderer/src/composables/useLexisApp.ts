@@ -43,11 +43,14 @@ export type ActiveDrawer =
   | 'dashboard'
   | 'overview'
   | 'settings'
+  | 'ai-story'
+  | 'ai-lookup'
 export type ToastTone = 'default' | 'success' | 'warning' | 'error'
 
 export interface WalkmanLaunchOpts {
   initialSource?: 'today' | 'review' | 'learned' | 'preview' | 'favs' | 'custom'
   customWordIds?: number[]
+  externalWords?: WordItem[]
   customTitle?: string
   openSettings?: boolean
 }
@@ -55,7 +58,14 @@ export interface WalkmanLaunchOpts {
 export interface DictationLaunchOpts {
   initialStep?: 'source' | 'units' | 'setup'
   customWordIds?: number[]
+  externalWords?: WordItem[]
   customTitle?: string
+}
+
+export interface AiLookupLaunchOpts {
+  initialText?: string
+  initialTab?: 'lookup' | 'notebook'
+  seq?: number
 }
 
 export interface WordbookLaunchOpts {
@@ -78,6 +88,8 @@ export function useLexisApp() {
   const walkmanLaunch = ref<WalkmanLaunchOpts>({})
   const dictationLaunch = ref<DictationLaunchOpts>({})
   const wordbookLaunch = ref<WordbookLaunchOpts>({})
+  const aiLookupLaunch = ref<AiLookupLaunchOpts>({ initialTab: 'lookup', seq: 0 })
+  const settingsInitialTab = ref<'account' | 'window' | 'prefs' | 'ai'>('account')
   const escHandlers: Array<() => boolean> = []
   let settingsSaveGen = 0
 
@@ -478,7 +490,7 @@ export function useLexisApp() {
   }
 
   async function toggleFavById(id: number): Promise<void> {
-    if (!state.value) return
+    if (!state.value || id <= 0) return
     const nextVal = !isFav(id)
     const on = await window.api.fav(id, nextVal)
     if (on) {
@@ -565,6 +577,31 @@ export function useLexisApp() {
     openDrawer('overview', pushHistory)
   }
 
+  function openSettingsTab(
+    initialTab: 'account' | 'window' | 'prefs' | 'ai' = 'account',
+    pushHistory = false
+  ): void {
+    settingsInitialTab.value = initialTab
+    openDrawer('settings', pushHistory)
+  }
+
+  function openAiStory(pushHistory = true): void {
+    openDrawer('ai-story', pushHistory)
+  }
+
+  function openAiLookup(
+    initialText = '',
+    initialTab: 'lookup' | 'notebook' = 'lookup',
+    pushHistory = false
+  ): void {
+    aiLookupLaunch.value = {
+      initialText,
+      initialTab,
+      seq: (aiLookupLaunch.value.seq || 0) + 1
+    }
+    openDrawer('ai-lookup', pushHistory)
+  }
+
   function goBackDrawer(): void {
     if (drawerStack.value.length > 0) {
       const prev = drawerStack.value[drawerStack.value.length - 1]
@@ -593,7 +630,8 @@ export function useLexisApp() {
       ...cur,
       ...partial,
       walkman: partial.walkman ? { ...cur.walkman, ...partial.walkman } : cur.walkman,
-      dictation: partial.dictation ? { ...cur.dictation, ...partial.dictation } : cur.dictation
+      dictation: partial.dictation ? { ...cur.dictation, ...partial.dictation } : cur.dictation,
+      ai: partial.ai ? { ...cur.ai, ...partial.ai } : cur.ai
     }
     state.value.settings = nextSettings
     const myGen = ++settingsSaveGen
@@ -601,7 +639,8 @@ export function useLexisApp() {
     const payload: Partial<Settings> = {
       ...partial,
       ...(partial.walkman ? { walkman: { ...nextSettings.walkman } } : {}),
-      ...(partial.dictation ? { dictation: { ...nextSettings.dictation } } : {})
+      ...(partial.dictation ? { dictation: { ...nextSettings.dictation } } : {}),
+      ...(partial.ai ? { ai: { ...nextSettings.ai } } : {})
     }
     const updated = await window.api.saveSettings(payload)
     // Only commit returned state if no newer local update has happened in the meantime
@@ -906,6 +945,7 @@ export function useLexisApp() {
   let offPause: (() => void) | null = null
   let offWalkmanCmd: (() => void) | null = null
   let offOpenSettings: (() => void) | null = null
+  let offOpenAiLookup: (() => void) | null = null
 
   onMounted(async () => {
     offInit = window.api.onInit((st) => {
@@ -940,7 +980,10 @@ export function useLexisApp() {
       else if (cmd === 'next') walkman.step(1)
     })
     offOpenSettings = window.api.onOpenSettings(() => {
-      openDrawer('settings')
+      openSettingsTab('account', false)
+    })
+    offOpenAiLookup = window.api.onOpenAiLookup((text) => {
+      openAiLookup(text, 'lookup', false)
     })
 
     state.value = await window.api.getState()
@@ -990,6 +1033,7 @@ export function useLexisApp() {
     offPause?.()
     offWalkmanCmd?.()
     offOpenSettings?.()
+    offOpenAiLookup?.()
     window.removeEventListener('keydown', handleKeydown)
     if (rotateTimer) clearInterval(rotateTimer)
     if (durationTimer) clearInterval(durationTimer)
@@ -1010,6 +1054,8 @@ export function useLexisApp() {
     walkmanLaunch,
     dictationLaunch,
     wordbookLaunch,
+    aiLookupLaunch,
+    settingsInitialTab,
     queue,
     idx,
     revealed,
@@ -1049,6 +1095,9 @@ export function useLexisApp() {
     openDictation,
     openWordbook,
     openOverview,
+    openSettingsTab,
+    openAiStory,
+    openAiLookup,
     goBackDrawer,
     closeDrawer,
     nextWord,

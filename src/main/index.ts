@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   globalShortcut,
   ipcMain,
@@ -28,7 +29,10 @@ import type {
   WordMark
 } from '@shared/types'
 import { VocapAssets } from './assets'
-import { DEFAULT_PROGRESS, DEFAULT_SETTINGS, VocapStore } from './store'
+import { DEFAULT_AI_CONFIG, DEFAULT_PROGRESS, DEFAULT_SETTINGS, VocapStore } from './store'
+import { VocapAiStore } from './aiStore'
+import { VocapAiClient } from './aiClient'
+import { registerAiIpc } from './aiIpc'
 import { buildOverviewExport } from './overview-export'
 import { LexisClient } from './sync'
 
@@ -68,6 +72,8 @@ let tray: Tray | null = null
 let isQuitting = false
 
 const store = new VocapStore()
+const aiStore = new VocapAiStore()
+const aiClient = new VocapAiClient()
 let assets: VocapAssets
 let cachedCatalog: RemoteWordBook[] = []
 let bootstrapPromise: Promise<void> | null = null
@@ -79,6 +85,7 @@ let walkmanActive = false
 let walkmanPlaying = false
 let isDragging = false
 let registeredBossKey: string | null = null
+let registeredAiLookupKey: string | null = null
 let animTimer: NodeJS.Timeout | null = null
 let customAnchor: { left: number; right: number; bottom: number; align: 'left' | 'right' } | null =
   null
@@ -306,6 +313,35 @@ function registerBossShortcut(): void {
   }
 }
 
+async function openAiLookupFromClipboard(): Promise<void> {
+  const raw = await Promise.resolve(clipboard.readText())
+  const text = String(raw || '')
+    .trim()
+    .slice(0, 1200)
+  showAndFocusApp(true)
+  send('open-ai-lookup', text)
+}
+
+function registerAiLookupShortcut(): void {
+  if (registeredAiLookupKey) {
+    try {
+      globalShortcut.unregister(registeredAiLookupKey)
+    } catch {
+      // ignore
+    }
+    registeredAiLookupKey = null
+  }
+  if (!store.settings.ai?.enabled || !store.settings.ai?.enableLookupShortcut) return
+  const key = store.settings.ai.lookupShortcut || DEFAULT_AI_CONFIG.lookupShortcut
+  try {
+    if (globalShortcut.register(key, () => openAiLookupFromClipboard())) {
+      registeredAiLookupKey = key
+    }
+  } catch (err) {
+    console.warn('[shortcut] failed registering aiLookupShortcut:', key, err)
+  }
+}
+
 function applySideEffects(syncLoginItem = false): void {
   if (!win || win.isDestroyed()) return
   win.setContentProtection(!!store.settings.contentProtection)
@@ -324,6 +360,7 @@ function applySideEffects(syncLoginItem = false): void {
     }
   }
   registerBossShortcut()
+  registerAiLookupShortcut()
   if (collapsed) {
     setIgnoreMouse(!!store.settings.passThrough)
   }
@@ -1116,6 +1153,15 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
           }
         ]
       : []),
+    ...(store.settings.ai?.enabled
+      ? [
+          {
+            label: 'AI 剪贴板语境精讲',
+            accelerator: isMac ? 'Command+Shift+E' : 'Control+Shift+E',
+            click: () => openAiLookupFromClipboard()
+          }
+        ]
+      : []),
     {
       label: '偏好与设置…',
       accelerator: isMac ? 'Command+,' : 'Control+,',
@@ -1299,7 +1345,21 @@ function registerCdnHeaderStrip(): void {
 function registerIpc(): void {
   ipcMain.handle('get-state', () => buildState())
   ipcMain.handle('get-detail', (_e, id: number) => assets.getDetail(id))
-  ipcMain.handle('lookup-word', (_e, word: string) => assets.lookupWord(word))
+  ipcMain.handle('lookup-word', (_e, word: string) =>
+    assets.lookupWord(word, async (words) => {
+      // Use guest client for dictionary ZPK lookup so it works offline-of-login and never touches user session tokens
+      const guest = new LexisClient({
+        uid: '0',
+        udid: store.deviceIdentity.udid,
+        device: store.deviceIdentity.device
+      })
+      const r = await guest.zpksByWords(words)
+      if (r.rc !== 200) {
+        throw new Error(r.err?.user_msg || `rc ${r.rc}`)
+      }
+      return r.zpks
+    })
+  )
   ipcMain.handle('get-audio', (_e, { id, kind }: { id: number; kind: AccentType }) =>
     assets.getAudioBase64(id, kind)
   )
@@ -1444,7 +1504,15 @@ function registerIpc(): void {
     if (merged.passThrough === true) {
       merged.hoverExpand = true
     }
-    store.settings = { ...store.settings, ...merged }
+    store.settings = {
+      ...store.settings,
+      ...merged,
+      ...(merged.walkman ? { walkman: { ...store.settings.walkman, ...merged.walkman } } : {}),
+      ...(merged.dictation
+        ? { dictation: { ...store.settings.dictation, ...merged.dictation } }
+        : {}),
+      ...(merged.ai ? { ai: { ...store.settings.ai, ...merged.ai } } : {})
+    }
     store.saveSettings()
     applySideEffects(loginItemChanged)
     return store.settings
@@ -1791,6 +1859,12 @@ app.whenReady().then(() => {
   }
   registerCdnHeaderStrip()
   registerIpc()
+  registerAiIpc({
+    store,
+    aiStore,
+    aiClient,
+    sendStream: (ev) => send('ai-stream', ev)
+  })
   setupApplicationMenu()
   createWindow()
   createTray()
@@ -1884,6 +1958,7 @@ app.whenReady().then(() => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  aiClient.abortAll()
   assets?.flushCaches()
   if (store.session && store.settings.cloudWriteSync && activeMs > 5000) {
     void pushDuration(activeMs, activeSince || Date.now() - activeMs)

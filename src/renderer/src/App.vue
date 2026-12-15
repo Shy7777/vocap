@@ -11,6 +11,8 @@ import WordbookDrawer from './components/WordbookDrawer.vue'
 import DashboardDrawer from './components/DashboardDrawer.vue'
 import OverviewDrawer from './components/OverviewDrawer.vue'
 import SettingsDrawer from './components/SettingsDrawer.vue'
+import AiStoryDrawer from './components/AiStoryDrawer.vue'
+import AiLookupDrawer from './components/AiLookupDrawer.vue'
 import ToastHost from './components/ToastHost.vue'
 
 const app = useLexisApp()
@@ -93,6 +95,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         :ex-rate="app.state.value.settings.exRate"
         :show-example-image="app.state.value.settings.showExampleImage"
         :playing-key="app.audio.playingKey.value"
+        :ai-config="app.state.value.settings.ai"
         :queue-index="app.idx.value"
         :queue-length="app.queue.value.length"
         :register-esc-handler="app.registerEscHandler"
@@ -108,7 +111,9 @@ function onAppContextMenu(ev: MouseEvent): void {
         @open-wordbook="app.openWordbook({ initialTab: 'all' })"
         @open-dashboard="app.openDrawer('dashboard')"
         @open-walkman="app.openWalkman({})"
-        @open-settings="app.openDrawer('settings')"
+        @open-settings="app.openSettingsTab('account')"
+        @open-ai-settings="app.openSettingsTab('ai', true)"
+        @open-ai-story="app.openAiStory(true)"
         @collapse="collapseCard"
         @play-word="
           (acc) => app.currentWord.value && app.audio.playWord(app.currentWord.value, acc)
@@ -137,6 +142,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         :words="app.state.value.words"
         :chapters="app.state.value.chapters"
         :progress="app.state.value.progress"
+        :ai-enabled="app.state.value.settings.ai?.enabled"
         :register-esc-handler="app.registerEscHandler"
         @close="app.closeDrawer"
         @open-walkman="
@@ -155,6 +161,9 @@ function onAppContextMenu(ev: MouseEvent): void {
             app.openWordbook({ initialTab: tab, initialDateFilter: dateFilter || null }, true)
         "
         @open-fav-queue="openFavQueueFromMyContent"
+        @open-ai-story="app.openAiStory(true)"
+        @open-ai-lookup="(tab) => app.openAiLookup('', tab, true)"
+        @open-ai-settings="app.openSettingsTab('ai', true)"
       />
 
       <WalkmanDrawer
@@ -179,6 +188,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         :config="app.state.value.settings.dictation"
         :initial-step="app.dictationLaunch.value.initialStep"
         :custom-word-ids="app.dictationLaunch.value.customWordIds"
+        :external-words="app.dictationLaunch.value.externalWords"
         :custom-title="app.dictationLaunch.value.customTitle"
         :show-back="app.drawerStack.value.length > 0"
         :register-esc-handler="app.registerEscHandler"
@@ -257,11 +267,81 @@ function onAppContextMenu(ev: MouseEvent): void {
       <OverviewDrawer
         v-if="app.activeDrawer.value === 'overview'"
         :session="app.state.value.session"
+        :book="app.state.value.book"
+        :words="app.state.value.words"
+        :progress="app.state.value.progress"
+        :daily-goal="app.dailyGoal.value"
+        :learned-count="app.totalLearnedCount.value"
+        :fav-count="app.favCount.value"
+        :ai-enabled="app.state.value.settings.ai?.enabled"
         :show-back="app.drawerStack.value.length > 0"
         @back="app.goBackDrawer"
         @close="app.closeDrawer"
-        @open-settings="app.openDrawer('settings', true)"
+        @open-settings="app.openSettingsTab('account', true)"
+        @open-ai-settings="app.openSettingsTab('ai', true)"
+        @open-walkman-ids="
+          (ids, title) =>
+            app.openWalkman(
+              {
+                initialSource: 'custom',
+                customWordIds: ids,
+                customTitle: title,
+                openSettings: true
+              },
+              true
+            )
+        "
+        @open-dictation-ids="
+          (ids, title) =>
+            app.openDictation(
+              { initialStep: 'setup', customWordIds: ids, customTitle: title },
+              true
+            )
+        "
         @toast="app.showToast"
+      />
+
+      <AiStoryDrawer
+        v-if="app.activeDrawer.value === 'ai-story'"
+        :words="app.state.value.words"
+        :progress="app.state.value.progress"
+        :accent="app.state.value.settings.accent"
+        :show-back="app.drawerStack.value.length > 0"
+        :register-esc-handler="app.registerEscHandler"
+        @back="app.goBackDrawer"
+        @close="app.closeDrawer"
+        @open-ai-settings="app.openSettingsTab('ai', true)"
+      />
+
+      <AiLookupDrawer
+        v-if="app.activeDrawer.value === 'ai-lookup'"
+        :key="app.aiLookupLaunch.value.seq"
+        :accent="app.state.value.settings.accent"
+        :initial-text="app.aiLookupLaunch.value.initialText"
+        :initial-tab="app.aiLookupLaunch.value.initialTab"
+        :show-back="app.drawerStack.value.length > 0"
+        @back="app.goBackDrawer"
+        @close="app.closeDrawer"
+        @open-ai-settings="app.openSettingsTab('ai', true)"
+        @open-walkman-words="
+          (words, title) =>
+            app.openWalkman(
+              {
+                initialSource: 'custom',
+                externalWords: words,
+                customTitle: title,
+                openSettings: true
+              },
+              true
+            )
+        "
+        @open-dictation-words="
+          (words, title) =>
+            app.openDictation(
+              { initialStep: 'setup', externalWords: words, customTitle: title },
+              true
+            )
+        "
       />
 
       <SettingsDrawer
@@ -275,6 +355,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         :total-count="app.totalWordsCount.value"
         :syncing="app.syncing.value"
         :app-version="app.state.value.appVersion"
+        :initial-tab="app.settingsInitialTab.value"
         @close="app.closeDrawer"
         @preview-settings="app.previewSettings"
         @save-settings="app.saveSettings"

@@ -1,0 +1,482 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import {
+  BookmarkCheck,
+  BookmarkPlus,
+  BookMarked,
+  ChevronLeft,
+  Headphones,
+  PenTool,
+  Search,
+  Sparkles,
+  Square,
+  Trash2,
+  Volume2,
+  X
+} from '@lucide/vue'
+import type {
+  AccentType,
+  AiLookupResult,
+  AiNotebookItem,
+  DictLookupResult,
+  WordItem
+} from '@shared/types'
+import { Button } from '@renderer/components/ui/button'
+import { Badge } from '@renderer/components/ui/badge'
+import { Card } from '@renderer/components/ui/card'
+import { Input } from '@renderer/components/ui/input'
+import { Tabs, TabsList, TabsTrigger } from '@renderer/components/ui/tabs'
+import { useWindowDrag } from '@renderer/composables/useWindowDrag'
+import { useAiStream } from '@renderer/composables/useAiStream'
+import { useAudio } from '@renderer/composables/useAudio'
+import AiMarkdownView from './AiMarkdownView.vue'
+import WordLookupPopover from './WordLookupPopover.vue'
+
+const props = defineProps<{
+  accent: AccentType
+  initialText?: string
+  initialTab?: 'lookup' | 'notebook'
+  showBack?: boolean
+}>()
+
+const emit = defineEmits<{
+  back: []
+  close: []
+  openAiSettings: []
+  openWalkmanWords: [words: WordItem[], title: string]
+  openDictationWords: [words: WordItem[], title: string]
+}>()
+
+const { onHeaderMouseDown } = useWindowDrag()
+const stream = useAiStream('lookup')
+const audio = useAudio()
+
+const isMac = computed(
+  () => typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent)
+)
+
+const activeTab = ref<'lookup' | 'notebook'>(props.initialTab || 'lookup')
+const inputText = ref(props.initialText || '')
+const focusWord = ref('')
+const lastResult = ref<AiLookupResult | null>(null)
+const notebook = ref<AiNotebookItem[]>([])
+const searchQuery = ref('')
+const lookedUp = ref<DictLookupResult | null>(null)
+const lookupLoading = ref(false)
+const selectedToken = ref<string | null>(null)
+
+async function onClickLookupWord(raw: string): Promise<void> {
+  const clean = raw.trim()
+  if (!clean) return
+  const low = clean.toLowerCase()
+  selectedToken.value = low
+  lookedUp.value = { query: clean, word: clean, us: '', uk: '', senses: [] }
+  lookupLoading.value = true
+  void audio.speak(clean, props.accent, `ai-lookup-tap:${low}`)
+  try {
+    const hit = await window.api.lookupWord(clean)
+    if (selectedToken.value !== low) return
+    if (hit) lookedUp.value = hit
+  } finally {
+    if (selectedToken.value === low) lookupLoading.value = false
+  }
+}
+
+const notebookWordSet = computed(
+  () => new Set(notebook.value.map((item) => item.word.toLowerCase()))
+)
+
+const filteredNotebook = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return notebook.value
+  return notebook.value.filter(
+    (x) =>
+      x.word.toLowerCase().includes(q) ||
+      x.meaning.toLowerCase().includes(q) ||
+      (x.contextSentence || '').toLowerCase().includes(q)
+  )
+})
+
+const displayText = computed(() => {
+  if (stream.streaming.value || stream.text.value) return stream.text.value
+  return lastResult.value?.raw || ''
+})
+
+function notebookToExternalWords(items: AiNotebookItem[]): WordItem[] {
+  return items.map((item, idx) => ({
+    id: -(idx + 1),
+    w: item.word,
+    us: item.phonetic || '',
+    uk: item.phonetic || '',
+    senses: [{ p: '', i: item.meaning || '（AI 生词本）' }],
+    root: null,
+    syn: [],
+    fam: [],
+    zpk: ''
+  }))
+}
+
+async function runLookup(): Promise<void> {
+  const clean = inputText.value.trim()
+  if (!clean) return
+  activeTab.value = 'lookup'
+  lastResult.value = null
+  const reqId = stream.begin('lookup')
+  try {
+    const res = await window.api.aiContextLookup({
+      requestId: reqId,
+      text: clean,
+      focusWord: focusWord.value.trim() || undefined
+    })
+    if (res.ok && res.result) {
+      lastResult.value = res.result
+      stream.text.value = res.result.raw
+      stream.finish()
+    } else if (res.error && res.error !== '已取消') {
+      stream.finish(res.error)
+    } else {
+      stream.finish()
+    }
+  } catch (err) {
+    stream.finish(err instanceof Error ? err.message : String(err))
+  }
+}
+
+async function addToNotebook(word: string, meaning: string): Promise<void> {
+  const ctx =
+    inputText.value.trim().length > word.length + 4 ? inputText.value.trim().slice(0, 280) : ''
+  notebook.value = await window.api.aiAddNotebook({
+    word,
+    meaning,
+    contextSentence: ctx
+  })
+}
+
+async function removeNotebookItem(id: string): Promise<void> {
+  notebook.value = await window.api.aiRemoveNotebook(id)
+}
+
+function sendNotebookToWalkman(): void {
+  const list = filteredNotebook.value
+  if (!list.length) return
+  emit('openWalkmanWords', notebookToExternalWords(list), `AI 生词本 (${list.length} 词)`)
+}
+
+function sendNotebookToDictation(): void {
+  const list = filteredNotebook.value
+  if (!list.length) return
+  emit('openDictationWords', notebookToExternalWords(list), `AI 生词本听写 (${list.length} 词)`)
+}
+
+watch(
+  () => props.initialText,
+  (val) => {
+    if (val && val.trim()) {
+      inputText.value = val.trim()
+      focusWord.value = ''
+      activeTab.value = 'lookup'
+      void runLookup()
+    }
+  }
+)
+
+onMounted(async () => {
+  notebook.value = await window.api.aiListNotebook()
+  if (props.initialText?.trim()) {
+    inputText.value = props.initialText.trim()
+    activeTab.value = 'lookup'
+    void runLookup()
+  }
+})
+
+onUnmounted(() => {
+  stream.cancel()
+  audio.stop()
+})
+</script>
+
+<template>
+  <div
+    class="lexis-drawer-surface fixed inset-0 z-30 flex flex-col overflow-hidden rounded-[22px]"
+    data-drawer="ai-lookup"
+  >
+    <!-- Header -->
+    <div
+      class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-3 cursor-grab active:cursor-grabbing"
+      @mousedown="onHeaderMouseDown"
+    >
+      <div class="flex items-center gap-1.5 min-w-0">
+        <Button
+          v-if="showBack"
+          variant="ghost"
+          size="icon-sm"
+          title="返回上一页"
+          @click="emit('back')"
+        >
+          <ChevronLeft class="h-4 w-4" />
+        </Button>
+        <BookMarked class="h-4 w-4 text-primary shrink-0" />
+        <h2 class="text-sm font-semibold tracking-tight truncate">语境精讲 · AI 生词本</h2>
+      </div>
+      <Button variant="ghost" size="icon-sm" @click="emit('close')">
+        <X class="h-4 w-4" />
+      </Button>
+    </div>
+
+    <!-- Tabs -->
+    <div class="px-4 pt-3">
+      <Tabs
+        :model-value="activeTab"
+        @update:model-value="(v) => (activeTab = v as 'lookup' | 'notebook')"
+      >
+        <TabsList class="grid w-full grid-cols-2">
+          <TabsTrigger value="lookup" data-act="ai-lookup-tab">语境精讲</TabsTrigger>
+          <TabsTrigger value="notebook" data-act="ai-notebook-tab">
+            本地 AI 生词本 ({{ notebook.length }})
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+    </div>
+
+    <!-- Tab 1: Context Lookup -->
+    <div
+      v-if="activeTab === 'lookup'"
+      class="lexis-scroll min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3"
+    >
+      <Card class="space-y-2 p-3">
+        <textarea
+          v-model="inputText"
+          rows="3"
+          data-act="ai-lookup-input"
+          placeholder="粘贴或输入英文单词、长难句、文档段落或报错信息…"
+          class="w-full resize-none rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
+          @keydown.meta.enter="runLookup"
+          @keydown.ctrl.enter="runLookup"
+        />
+        <div class="flex gap-1.5">
+          <Input
+            v-model="focusWord"
+            type="text"
+            placeholder="重点追问句中某个词（可选）"
+            class="flex-1 text-xs"
+            @keydown.enter="runLookup"
+          />
+          <Button
+            v-if="stream.streaming.value"
+            variant="outline"
+            size="sm"
+            class="shrink-0"
+            @click="stream.cancel()"
+          >
+            <Square class="h-3.5 w-3.5 fill-current" />
+            停止
+          </Button>
+          <Button
+            v-else
+            variant="default"
+            size="sm"
+            class="shrink-0"
+            data-act="ai-lookup-submit"
+            :disabled="!inputText.trim()"
+            @click="runLookup"
+          >
+            <Sparkles class="h-3.5 w-3.5" />
+            精讲
+          </Button>
+        </div>
+        <p class="text-[10.5px] text-muted-foreground">
+          快捷方式：任意软件复制英文后按
+          <kbd class="rounded bg-white/10 px-1 py-0.5 font-mono text-[10px] text-foreground/85">{{
+            isMac ? '⌘⇧E' : 'Ctrl+Shift+E'
+          }}</kbd>
+          即可自动读取剪贴板精讲。
+        </p>
+      </Card>
+
+      <div
+        v-if="stream.error.value"
+        class="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300"
+      >
+        <span class="min-w-0 flex-1 break-words">{{ stream.error.value }}</span>
+        <Button
+          variant="ghost"
+          size="xs"
+          class="h-6 shrink-0 text-rose-200"
+          @click="emit('openAiSettings')"
+        >
+          检查配置
+        </Button>
+      </div>
+
+      <AiMarkdownView
+        v-if="displayText || stream.streaming.value"
+        :text="displayText"
+        :streaming="stream.streaming.value"
+        :selected-word="selectedToken"
+        :playing-key="audio.playingKey.value"
+        :sentence-audio-pattern="/高频搭配与例句/"
+        :exclude-title-pattern="
+          !stream.streaming.value && lastResult?.extractedWords?.length
+            ? /收录|词汇|生词|关键词/
+            : undefined
+        "
+        @click-word="onClickLookupWord"
+        @speak-sentence="(text, key) => audio.speak(text, accent, key)"
+      />
+
+      <!-- Extracted vocabulary chips to save into local AI notebook -->
+      <Card
+        v-if="!stream.streaming.value && lastResult?.extractedWords?.length"
+        class="space-y-2 border-primary/25 bg-primary/[0.05] p-3"
+      >
+        <div class="flex items-center justify-between text-[11px] font-semibold text-primary">
+          <span>一键收入本地 AI 生词本（不污染官方词书）</span>
+          <Badge variant="secondary" class="text-[9.5px]">
+            {{ lastResult.extractedWords.length }} 词
+          </Badge>
+        </div>
+
+        <div class="space-y-1.5">
+          <div
+            v-for="item in lastResult.extractedWords"
+            :key="item.word"
+            class="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-2"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="font-mono text-xs font-semibold text-foreground">{{ item.word }}</span>
+                <button
+                  type="button"
+                  class="text-primary/80 hover:text-primary cursor-pointer"
+                  title="朗读发音"
+                  @click="audio.speak(item.word, accent, `lookup-w:${item.word}`)"
+                >
+                  <Volume2 class="h-3 w-3" />
+                </button>
+              </div>
+              <div class="truncate text-[11px] text-muted-foreground">{{ item.meaning }}</div>
+            </div>
+            <Button
+              variant="soft"
+              size="xs"
+              class="h-6 shrink-0 px-2 text-[10.5px]"
+              :data-act="`ai-add-nb-${item.word}`"
+              :disabled="notebookWordSet.has(item.word.toLowerCase())"
+              @click="addToNotebook(item.word, item.meaning)"
+            >
+              <BookmarkCheck
+                v-if="notebookWordSet.has(item.word.toLowerCase())"
+                class="h-3 w-3 text-emerald-400"
+              />
+              <BookmarkPlus v-else class="h-3 w-3" />
+              {{ notebookWordSet.has(item.word.toLowerCase()) ? '已收录' : '收录' }}
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      <WordLookupPopover
+        :looked-up="lookedUp"
+        :loading="lookupLoading"
+        @close="
+          () => {
+            lookedUp = null
+            lookupLoading = false
+            selectedToken = null
+          }
+        "
+        @speak="(text, key, lemma, acc) => audio.speak(text, acc || accent, key, lemma)"
+      />
+    </div>
+
+    <!-- Tab 2: Local AI Notebook -->
+    <div v-else class="flex min-h-0 flex-1 flex-col px-4 py-3">
+      <div class="mb-2.5 space-y-2">
+        <div class="relative">
+          <Search
+            class="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            v-model="searchQuery"
+            type="text"
+            placeholder="搜索 AI 生词本或原句语境…"
+            class="pl-8 text-xs"
+          />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <Button
+            variant="soft"
+            size="sm"
+            data-act="ai-nb-walkman"
+            :disabled="!filteredNotebook.length"
+            @click="sendNotebookToWalkman"
+          >
+            <Headphones class="h-3.5 w-3.5" />
+            随身听 ({{ filteredNotebook.length }})
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            data-act="ai-nb-dictation"
+            :disabled="!filteredNotebook.length"
+            @click="sendNotebookToDictation"
+          >
+            <PenTool class="h-3.5 w-3.5 text-sky-400" />
+            本地听写
+          </Button>
+        </div>
+      </div>
+
+      <div class="lexis-scroll min-h-0 flex-1 space-y-2 overflow-y-auto">
+        <div
+          v-if="!filteredNotebook.length"
+          class="rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-10 text-center text-xs text-muted-foreground"
+        >
+          {{
+            notebook.length
+              ? '没有匹配的生词记录'
+              : '本地 AI 生词本为空；在「语境精讲」中点击收录即可保存原句与词义，随时送入随身听/听写。'
+          }}
+        </div>
+
+        <Card
+          v-for="item in filteredNotebook"
+          :key="item.id"
+          class="space-y-1.5 p-3 hover:border-white/15"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="text-sm font-semibold text-foreground">{{ item.word }}</span>
+                <button
+                  type="button"
+                  class="text-primary/85 hover:text-primary cursor-pointer"
+                  title="朗读发音"
+                  @click="audio.speak(item.word, accent, `nb:${item.id}`)"
+                >
+                  <Volume2 class="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <p class="mt-0.5 text-xs text-foreground/85">{{ item.meaning }}</p>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="h-6 w-6 shrink-0 text-muted-foreground hover:text-rose-400"
+              title="从 AI 生词本移除"
+              @click="removeNotebookItem(item.id)"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <p
+            v-if="item.contextSentence"
+            class="rounded-md bg-black/25 px-2 py-1.5 text-[11px] leading-relaxed text-muted-foreground"
+          >
+            {{ item.contextSentence }}
+          </p>
+        </Card>
+      </div>
+    </div>
+  </div>
+</template>

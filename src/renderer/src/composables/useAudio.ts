@@ -7,6 +7,7 @@ const remoteCache = new Map<string, string | null>()
 const ttsCache = new Map<string, string | null>()
 const playingKey = ref<string | null>(null)
 let activeAudio: HTMLAudioElement | null = null
+let activeUtterance: SpeechSynthesisUtterance | null = null
 let activeCancel: (() => void) | null = null
 let genCounter = 0
 
@@ -26,6 +27,7 @@ function stopCurrent(): void {
     }
     activeAudio = null
   }
+  activeUtterance = null
   try {
     speechSynthesis.cancel()
   } catch {
@@ -129,13 +131,20 @@ function speakTtsPromise(
   key: string
 ): Promise<boolean> {
   const myGen = genCounter
-  if (!text) return Promise.resolve(false)
+  const clean = text.trim()
+  if (!clean) return Promise.resolve(false)
   return new Promise((resolve) => {
     let settled = false
+    let startTimer: ReturnType<typeof setTimeout> | null = null
     const finish = (ok: boolean): void => {
       if (settled) return
       settled = true
+      if (startTimer) {
+        clearTimeout(startTimer)
+        startTimer = null
+      }
       if (activeCancel === onAbort) activeCancel = null
+      if (activeUtterance === utteranceRef) activeUtterance = null
       if (playingKey.value === key) playingKey.value = null
       resolve(ok)
     }
@@ -149,16 +158,42 @@ function speakTtsPromise(
     }
     activeCancel = onAbort
 
+    let utteranceRef: SpeechSynthesisUtterance | null = null
+    const beginSpeak = (): void => {
+      if (settled || genCounter !== myGen) {
+        finish(false)
+        return
+      }
+      try {
+        const u = new SpeechSynthesisUtterance(clean)
+        utteranceRef = u
+        // Hold strong reference so Chromium never garbage-collects mid-speech and drops onend
+        activeUtterance = u
+        u.lang = langType === 'ZH' ? 'zh-CN' : langType === 'UK' ? 'en-GB' : 'en-US'
+        const voice = pickVoice(langType)
+        if (voice) u.voice = voice
+        u.rate = rate
+        playingKey.value = key
+        u.onend = () => finish(genCounter === myGen)
+        u.onerror = () => finish(false)
+        if (speechSynthesis.paused) {
+          speechSynthesis.resume()
+        }
+        speechSynthesis.speak(u)
+      } catch {
+        finish(false)
+      }
+    }
+
     try {
-      const u = new SpeechSynthesisUtterance(text)
-      u.lang = langType === 'ZH' ? 'zh-CN' : langType === 'UK' ? 'en-GB' : 'en-US'
-      const voice = pickVoice(langType)
-      if (voice) u.voice = voice
-      u.rate = rate
-      playingKey.value = key
-      u.onend = () => finish(genCounter === myGen)
-      u.onerror = () => finish(false)
-      speechSynthesis.speak(u)
+      const wasBusy = speechSynthesis.speaking || speechSynthesis.pending
+      if (wasBusy) {
+        speechSynthesis.cancel()
+        // Chromium on macOS can silently drop speak() if called synchronously right after cancel()
+        startTimer = setTimeout(beginSpeak, 45)
+      } else {
+        beginSpeak()
+      }
     } catch {
       finish(false)
     }
@@ -167,13 +202,15 @@ function speakTtsPromise(
 
 async function resolveWordBase64(word: WordItem, accent: AccentType): Promise<string | null> {
   const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
-  const cacheKey = `${word.id}:${kind}`
-  if (!base64Cache.has(cacheKey)) {
-    const b64 = await window.api.getAudio(word.id, kind)
-    base64Cache.set(cacheKey, b64)
+  if (word.id > 0) {
+    const cacheKey = `${word.id}:${kind}`
+    if (!base64Cache.has(cacheKey)) {
+      const b64 = await window.api.getAudio(word.id, kind)
+      base64Cache.set(cacheKey, b64)
+    }
+    const local = base64Cache.get(cacheKey)
+    if (local) return local
   }
-  const local = base64Cache.get(cacheKey)
-  if (local) return local
   return fetchCachedRemote(officialSpeechUrl(word.w, kind))
 }
 
@@ -303,7 +340,34 @@ export function useAudio() {
     }
   }
 
-  // Plays official CDN UK/US audio (trying lemma if inflected form returns 403), then falls back to TTS
+  function stemCandidates(word: string, lemma?: string): string[] {
+    const low = word.trim().toLowerCase()
+    const out: string[] = []
+    const push = (w?: string): void => {
+      const c = (w || '').trim().toLowerCase()
+      if (c && c !== low && c.length >= 2 && !out.includes(c)) out.push(c)
+    }
+    push(lemma)
+    if (low.endsWith('ies') && low.length > 4) push(`${low.slice(0, -3)}y`)
+    if (low.endsWith('ied') && low.length > 4) push(`${low.slice(0, -3)}y`)
+    if (low.endsWith('es') && low.length > 3) {
+      push(low.slice(0, -2))
+      push(low.slice(0, -1))
+    } else if (low.endsWith('s') && low.length > 3) {
+      push(low.slice(0, -1))
+    }
+    if (low.endsWith('ed') && low.length > 4) {
+      push(low.slice(0, -1))
+      push(low.slice(0, -2))
+    }
+    if (low.endsWith('ing') && low.length > 5) {
+      push(low.slice(0, -3))
+      push(`${low.slice(0, -3)}e`)
+    }
+    return out
+  }
+
+  // Plays official CDN UK/US audio (trying lemma/stems if inflected form returns 403), then falls back to TTS
   async function speak(
     text: string,
     accent: AccentType = 'US',
@@ -325,16 +389,28 @@ export function useAudio() {
         await playDataAudio(b64, 1, key, false)
         return
       }
-      if (lemma && lemma.toLowerCase() !== clean.toLowerCase()) {
-        const lemmaB64 = await fetchCachedRemote(officialSpeechUrl(lemma, kind))
-        if (lemmaB64) {
-          await playDataAudio(lemmaB64, 1, key, false)
+      for (const cand of stemCandidates(clean, lemma)) {
+        const candB64 = await fetchCachedRemote(officialSpeechUrl(cand, kind))
+        if (candB64) {
+          await playDataAudio(candB64, 1, key, false)
           return
         }
       }
     }
     playingKey.value = null
     void speakTtsPromise(clean, kind, 0.92, key)
+  }
+
+  function speakSentenceEnded(
+    text: string,
+    accent: AccentType = 'US',
+    rate = 1,
+    key = 'ai-story-tts'
+  ): Promise<boolean> {
+    const clean = text.trim()
+    if (!clean) return Promise.resolve(true)
+    const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
+    return speakTtsPromise(clean, kind, Math.max(0.6, Math.min(1.6, rate * 0.94)), key)
   }
 
   function getGeneration(): number {
@@ -350,6 +426,7 @@ export function useAudio() {
     playLetterEnded,
     playUrlEnded,
     speakChineseEnded,
+    speakSentenceEnded,
     playUrl,
     speak,
     stop: stopCurrent,

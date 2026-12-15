@@ -25,6 +25,7 @@ export type WalkmanStage =
 export interface WalkmanOpenOptions {
   initialSource?: WalkmanSource
   customWordIds?: number[]
+  externalWords?: WordItem[]
   customTitle?: string
 }
 
@@ -47,6 +48,7 @@ export function useWalkman(deps: {
   const active = ref(false)
   const source = ref<WalkmanSource>('today')
   const customWordIds = ref<number[]>([])
+  const externalWords = ref<WordItem[]>([])
   const customTitle = ref<string>('')
   const index = ref(0)
   const isPlaying = ref(false)
@@ -132,6 +134,7 @@ export function useWalkman(deps: {
   })
 
   const customList = computed(() => {
+    if (externalWords.value.length) return externalWords.value
     if (!customWordIds.value.length) return []
     return customWordIds.value.map((id) => wordById.value.get(id)).filter((w): w is WordItem => !!w)
   })
@@ -504,17 +507,25 @@ export function useWalkman(deps: {
 
   function configureSession(opts: WalkmanOpenOptions = {}): void {
     // If re-opening an already-active session with no explicit override, preserve current playback & position!
-    const hasExplicitOverride = !!opts.customWordIds?.length || opts.initialSource != null
+    const hasExplicitOverride =
+      !!opts.customWordIds?.length || !!opts.externalWords?.length || opts.initialSource != null
     if (active.value && !hasExplicitOverride) {
       return
     }
 
     stopPlayback()
-    if (opts.customWordIds?.length) {
+    if (opts.externalWords?.length) {
+      externalWords.value = [...opts.externalWords]
+      customWordIds.value = []
+      customTitle.value = opts.customTitle || 'AI 生词本'
+      source.value = 'custom'
+    } else if (opts.customWordIds?.length) {
+      externalWords.value = []
       customWordIds.value = [...opts.customWordIds]
       customTitle.value = opts.customTitle || '随身听'
       source.value = 'custom'
     } else {
+      externalWords.value = []
       customWordIds.value = []
       customTitle.value = ''
       source.value =
@@ -573,7 +584,7 @@ export function useWalkman(deps: {
   watch(
     () => activeWord.value?.id,
     async (id) => {
-      if (id == null) {
+      if (id == null || id <= 0) {
         currentDetail.value = null
         return
       }

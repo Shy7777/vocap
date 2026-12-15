@@ -38,8 +38,19 @@ export const DEFAULT_DICTATION: Settings['dictation'] = {
   autoNext: true
 }
 
+export const DEFAULT_AI_CONFIG: Settings['ai'] = {
+  enabled: false,
+  provider: 'deepseek',
+  baseUrl: 'https://api.deepseek.com/v1',
+  model: 'deepseek-chat',
+  userContext: '',
+  autoGenerateWordTab: false,
+  lookupShortcut: 'CommandOrControl+Shift+E',
+  enableLookupShortcut: true
+}
+
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 5,
+  settingsVersion: 6,
   passThrough: false,
   hoverExpand: false,
   capsuleOpacity: 0.82,
@@ -58,7 +69,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autoPronounce: false,
   cloudWriteSync: true,
   walkman: { ...DEFAULT_WALKMAN },
-  dictation: { ...DEFAULT_DICTATION }
+  dictation: { ...DEFAULT_DICTATION },
+  ai: { ...DEFAULT_AI_CONFIG }
 }
 
 export const DEFAULT_PROGRESS: ProgressState = {
@@ -169,7 +181,8 @@ export class VocapStore {
       ...DEFAULT_SETTINGS,
       ...rawSettings,
       walkman: { ...DEFAULT_WALKMAN, ...(rawSettings.walkman || {}) },
-      dictation: { ...DEFAULT_DICTATION, ...(rawSettings.dictation || {}) }
+      dictation: { ...DEFAULT_DICTATION, ...(rawSettings.dictation || {}) },
+      ai: { ...DEFAULT_AI_CONFIG, ...(rawSettings.ai || {}) }
     }
     const ver = Number(rawSettings.settingsVersion ?? 1)
     let migrated = false
@@ -193,8 +206,12 @@ export class VocapStore {
       }
       migrated = true
     }
+    if (ver < 6) {
+      this.settings.ai = { ...DEFAULT_AI_CONFIG, ...(rawSettings.ai || {}) }
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 5
+      this.settings.settingsVersion = 6
       this.saveSettings()
     }
 
