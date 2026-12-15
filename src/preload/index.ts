@@ -1,12 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AccentType,
+  AiProviderPreset,
+  AiStoryLevel,
+  AiStoryStyle,
+  AiStreamEvent,
   AppState,
   LexisApi,
+  OverviewData,
   Settings,
   StudyPreferences,
+  TtsConfig,
+  TtsLang,
   WordMark,
-  WordMetaPatch
+  WordMetaPatch,
+  WordSense
 } from '@shared/types'
 
 function subscribe<T>(channel: string, fn: (data: T) => void): () => void {
@@ -64,6 +72,79 @@ const api: LexisApi = {
   switchWordbook: (book: { id: number; code: string; name: string; version?: number }) =>
     ipcRenderer.invoke('switch-wordbook', book),
   prefetchWords: (ids: number[]) => ipcRenderer.send('prefetch-words', ids),
+  // AI Local Enhancement Layer (BYOK)
+  aiGetStatus: () => ipcRenderer.invoke('ai-get-status'),
+  aiSetApiKey: (apiKey: string) => ipcRenderer.invoke('ai-set-api-key', apiKey),
+  aiTestConnection: (override?: {
+    baseUrl?: string
+    model?: string
+    apiKey?: string
+    provider?: AiProviderPreset
+  }) => ipcRenderer.invoke('ai-test-connection', override),
+  aiClearCache: () => ipcRenderer.invoke('ai-clear-cache'),
+  aiAbort: (requestId: string) => ipcRenderer.invoke('ai-abort', requestId),
+  aiGetWordNote: (word: string) => ipcRenderer.invoke('ai-get-word-note', word),
+  aiGenerateWordNote: (params: {
+    requestId: string
+    word: string
+    senses: WordSense[]
+    confuse: string[]
+    force?: boolean
+  }) => ipcRenderer.invoke('ai-generate-word-note', params),
+  aiReviewSentence: (params: {
+    requestId: string
+    word: string
+    senses: WordSense[]
+    sentence: string
+  }) => ipcRenderer.invoke('ai-review-sentence', params),
+  aiSaveWordSentence: (params: { word: string; input: string; feedback: string }) =>
+    ipcRenderer.invoke('ai-save-word-sentence', params),
+  aiDeleteWordSentence: (params: { word: string; id: string }) =>
+    ipcRenderer.invoke('ai-delete-word-sentence', params),
+  aiListStories: () => ipcRenderer.invoke('ai-list-stories'),
+  aiDeleteStory: (id: string) => ipcRenderer.invoke('ai-delete-story', id),
+  aiGenerateStory: (params: {
+    requestId: string
+    words: Array<{ w: string; meaning?: string }>
+    style: AiStoryStyle
+    level: AiStoryLevel
+  }) => ipcRenderer.invoke('ai-generate-story', params),
+  aiContextLookup: (params: { requestId: string; text: string; focusWord?: string }) =>
+    ipcRenderer.invoke('ai-context-lookup', params),
+  aiListNotebook: () => ipcRenderer.invoke('ai-list-notebook'),
+  aiAddNotebook: (item: {
+    word: string
+    phonetic?: string
+    meaning: string
+    contextSentence?: string
+    note?: string
+  }) => ipcRenderer.invoke('ai-add-notebook', item),
+  aiRemoveNotebook: (id: string) => ipcRenderer.invoke('ai-remove-notebook', id),
+  aiGetCoachReport: () => ipcRenderer.invoke('ai-get-coach-report'),
+  aiGenerateCoachReport: (params: {
+    requestId: string
+    overview: OverviewData | null
+    bookName: string
+    learnedCount: number
+    totalCount: number
+    dailyGoal: number
+    weakWords: Array<{ id: number; w: string; meaning?: string; mark: string }>
+    favCount: number
+  }) => ipcRenderer.invoke('ai-generate-coach-report', params),
+  // Custom TTS & Free Edge-TTS Fallback
+  ttsGetStatus: () => ipcRenderer.invoke('tts-get-status'),
+  ttsSetApiKey: (apiKey: string) => ipcRenderer.invoke('tts-set-api-key', apiKey),
+  ttsClearCache: () => ipcRenderer.invoke('tts-clear-cache'),
+  ttsSynthesize: (params: {
+    text: string
+    lang: TtsLang
+    rate?: number
+    overrideConfig?: Partial<TtsConfig>
+    overrideApiKey?: string
+    skipCache?: boolean
+  }) => ipcRenderer.invoke('tts-synthesize', params),
+  ttsPrefetch: (params: { text: string; lang: TtsLang; rate?: number }) =>
+    ipcRenderer.send('tts-prefetch', params),
   // Events
   onInit: (fn: (state: AppState) => void) => subscribe<AppState>('init', fn),
   onWordsUpdated: (fn: (patches: WordMetaPatch[]) => void) =>
@@ -72,7 +153,9 @@ const api: LexisApi = {
   onPause: (fn: (paused: boolean) => void) => subscribe<boolean>('pause', fn),
   onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) =>
     subscribe<'toggle' | 'next'>('walkman-cmd', fn),
-  onOpenSettings: (fn: () => void) => subscribe<void>('open-settings', fn)
+  onOpenSettings: (fn: () => void) => subscribe<void>('open-settings', fn),
+  onAiStream: (fn: (ev: AiStreamEvent) => void) => subscribe<AiStreamEvent>('ai-stream', fn),
+  onOpenAiLookup: (fn: (text: string) => void) => subscribe<string>('open-ai-lookup', fn)
 }
 
 contextBridge.exposeInMainWorld('api', api)

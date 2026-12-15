@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
+  BookMarked,
   BookOpen,
   CalendarCheck,
   ChevronLeft,
@@ -10,6 +11,7 @@ import {
   Library,
   PenTool,
   Play,
+  Sparkles,
   Star,
   X
 } from '@lucide/vue'
@@ -26,6 +28,7 @@ const props = defineProps<{
   words: WordItem[]
   chapters: ChapterItem[]
   progress: ProgressState
+  aiEnabled?: boolean
   registerEscHandler: (fn: () => boolean) => () => void
 }>()
 
@@ -36,6 +39,9 @@ const emit = defineEmits<{
   openDictationSource: [wordIds: number[], title: string]
   openWordbook: [tab: WordbookTab, dateFilter?: string | null]
   openFavQueue: []
+  openAiStory: []
+  openAiLookup: [initialTab: 'lookup' | 'notebook']
+  openAiSettings: []
 }>()
 
 const sourcePickerFor = ref<'none' | 'walkman-review' | 'dictation-quiz'>('none')
@@ -245,6 +251,78 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
             </div>
           </Card>
         </div>
+
+        <!-- AI Enhancement Strip (BYOK Local Layer) -->
+        <Card
+          v-if="aiEnabled"
+          class="overflow-hidden border-violet-400/25 bg-violet-500/[0.06] p-3"
+        >
+          <div class="mb-2 flex items-center justify-between">
+            <div class="flex items-center gap-1.5">
+              <div
+                class="flex h-6 w-6 items-center justify-center rounded-lg bg-violet-500/20 text-violet-300"
+              >
+                <Sparkles class="h-3.5 w-3.5" />
+              </div>
+              <span class="text-xs font-semibold text-foreground">AI 本地增强</span>
+            </div>
+            <Badge variant="secondary" class="text-[9.5px]">BYOK</Badge>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              class="flex items-center justify-between rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-2 text-left transition-colors hover:border-violet-400/50 cursor-pointer"
+              data-act="mc-ai-story"
+              @click="emit('openAiStory')"
+            >
+              <div>
+                <div class="text-xs font-medium text-foreground">串词短文</div>
+                <div class="text-[10px] text-muted-foreground">今日词编短文</div>
+              </div>
+              <ChevronRight class="h-3.5 w-3.5 text-violet-300 shrink-0" />
+            </button>
+
+            <button
+              type="button"
+              class="flex items-center justify-between rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-2 text-left transition-colors hover:border-violet-400/50 cursor-pointer"
+              data-act="mc-ai-lookup"
+              @click="emit('openAiLookup', 'lookup')"
+            >
+              <div>
+                <div class="flex items-center gap-1 text-xs font-medium text-foreground">
+                  <BookMarked class="h-3 w-3 text-violet-300" />
+                  语境精讲
+                </div>
+                <div class="text-[10px] text-muted-foreground">剪贴板 · 生词本</div>
+              </div>
+              <ChevronRight class="h-3.5 w-3.5 text-violet-300 shrink-0" />
+            </button>
+          </div>
+        </Card>
+
+        <Card
+          v-else
+          class="flex items-center justify-between gap-2 border-white/[0.08] bg-white/[0.025] px-3 py-2.5"
+        >
+          <div class="flex items-center gap-2 min-w-0">
+            <Sparkles class="h-3.5 w-3.5 text-primary shrink-0" />
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-foreground">AI 本地增强（未开启）</div>
+              <div class="truncate text-[10.5px] text-muted-foreground">
+                接入自有 API 或本地 Ollama，解锁词源精讲、串词短文与划词生词本
+              </div>
+            </div>
+          </div>
+          <Button
+            variant="soft"
+            size="xs"
+            class="shrink-0"
+            data-act="mc-ai-setup"
+            @click="emit('openAiSettings')"
+          >
+            去配置
+          </Button>
+        </Card>
 
         <!-- Content List (§1) -->
         <Card class="divide-y divide-white/[0.06] overflow-hidden">

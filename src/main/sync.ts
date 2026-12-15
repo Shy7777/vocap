@@ -672,4 +672,28 @@ export class LexisClient {
     }
     return { rc: r.result_code, books: flat, err: r.error_body }
   }
+
+  // ---------- Dictionary ZPK Lookup (works with guest or logged-in token) ----------
+  async zpksByWords(words: string[]): Promise<{
+    rc: number
+    zpks: Array<{ word_id: number; word: string; zpk: string }>
+    err?: V3Response['error_body']
+  }> {
+    const clean = Array.from(
+      new Set(words.map((w) => w.trim().toLowerCase()).filter(Boolean))
+    ).slice(0, 8)
+    if (!clean.length) return { rc: 200, zpks: [] }
+    const r = await this.call('bb/zpks/by-words', { words: clean.join(';') }, 'GET')
+    const body = this.decode<{
+      zpks?: Array<{ word_id?: number; word?: string; zpk?: string }>
+    }>(r)
+    const list = (body.zpks || [])
+      .filter((x) => x.word && x.zpk)
+      .map((x) => ({
+        word_id: Number(x.word_id) || 0,
+        word: String(x.word),
+        zpk: String(x.zpk)
+      }))
+    return { rc: r.result_code, zpks: list, err: r.error_body }
+  }
 }

@@ -87,7 +87,7 @@ export interface WordMetaPatch {
 
 export type AccentType = 'US' | 'UK'
 export type StudyMode = 'browse' | 'recall' | 'quiz'
-export type DetailTab = 'senses' | 'ex' | 'phr' | 'root' | 'fam' | 'syn'
+export type DetailTab = 'senses' | 'ex' | 'phr' | 'root' | 'fam' | 'syn' | 'ai'
 export type WordMark = 'known' | 'familiar' | 'fuzzy' | 'unknown'
 export type QueueScope = 'daily' | 'favs' | 'all'
 
@@ -98,6 +98,7 @@ export interface DictLookupResult {
   us: string
   uk: string
   senses: WordSense[]
+  error?: string
 }
 
 export type WalkmanMode = 'basic' | 'advanced' | 'fast'
@@ -127,6 +128,207 @@ export interface DictationConfig {
   autoNext: boolean
 }
 
+export type AiProviderPreset =
+  'deepseek' | 'openai' | 'siliconflow' | 'openrouter' | 'gemini' | 'ollama' | 'custom'
+
+export type AiStoryStyle = 'dialogue' | 'tech' | 'workplace' | 'exam' | 'story'
+export type AiStoryLevel = 'easy' | 'medium' | 'hard'
+export type AiStreamKind = 'word-note' | 'sentence-review' | 'story' | 'lookup' | 'coach'
+
+export interface AiConfig {
+  enabled: boolean
+  provider: AiProviderPreset
+  baseUrl: string
+  model: string
+  userContext: string
+  autoGenerateWordTab: boolean
+  lookupShortcut: string
+  enableLookupShortcut: boolean
+}
+
+export interface AiPublicStatus {
+  hasApiKey: boolean
+  apiKeyMask: string
+  cacheStats: {
+    wordNotes: number
+    stories: number
+    notebook: number
+    hasCoach: boolean
+  }
+}
+
+export interface AiSection {
+  title: string
+  body: string
+}
+
+export interface AiSavedSentence {
+  id: string
+  input: string
+  feedback: string
+  createdAt: number
+}
+
+export interface AiWordNote {
+  word: string
+  promptVersion: number
+  model: string
+  raw: string
+  sections: AiSection[]
+  familyWords: string[]
+  savedSentences: AiSavedSentence[]
+  updatedAt: number
+}
+
+export interface AiStory {
+  id: string
+  title: string
+  words: string[]
+  style: AiStoryStyle
+  level: AiStoryLevel
+  english: string
+  chinese: string
+  raw: string
+  model: string
+  createdAt: number
+}
+
+export interface AiNotebookItem {
+  id: string
+  word: string
+  phonetic?: string
+  meaning: string
+  contextSentence?: string
+  note?: string
+  createdAt: number
+}
+
+export interface AiLookupExtractedWord {
+  word: string
+  meaning: string
+}
+
+export interface AiLookupResult {
+  input: string
+  focusWord?: string
+  raw: string
+  extractedWords: AiLookupExtractedWord[]
+  model: string
+  createdAt: number
+}
+
+export interface AiCoachReport {
+  raw: string
+  model: string
+  weakWords: Array<{ id: number; w: string }>
+  createdAt: number
+}
+
+export interface AiStreamEvent {
+  requestId: string
+  kind: AiStreamKind
+  delta?: string
+  done?: boolean
+  error?: string
+  payload?: unknown
+}
+
+export type TtsProviderPreset =
+  | 'edge'
+  | '302ai'
+  | '302ai-sf'
+  | 'siliconflow'
+  | 'openai'
+  | 'local-openai'
+  | 'gpt-sovits'
+  | 'indextts2'
+  | 'custom-http'
+
+export type TtsMode = 'edge' | 'openai' | 'gpt-sovits' | 'custom-http'
+export type TtsLang = 'US' | 'UK' | 'ZH'
+
+export interface TtsConfig {
+  enabled: boolean
+  preset: TtsProviderPreset
+  mode: TtsMode
+  // OpenAI-compatible (/audio/speech)
+  baseUrl: string
+  model: string
+  reuseAiKey: boolean
+  voiceUs: string
+  voiceUk: string
+  voiceZh: string
+  // GPT-SoVITS api_v2
+  sovitsUrl: string
+  sovitsRefAudio: string
+  sovitsPromptText: string
+  sovitsPromptLang: 'en' | 'zh'
+  sovitsMediaType: 'wav' | 'ogg' | 'aac'
+  // Custom HTTP template (IndexTTS2 / Fish Audio / Azure / ElevenLabs / etc.)
+  customUrl: string
+  customMethod: 'POST' | 'GET'
+  customHeaders: string
+  customBody: string
+  // Fallback Edge-TTS & scope switches
+  fallbackEdge: boolean
+  edgeVoiceUs: string
+  edgeVoiceUk: string
+  edgeVoiceZh: string
+  useForAiContent: boolean
+  useForPhrases: boolean
+  overrideWordAudio: boolean
+  useForWalkmanZh: boolean
+  useForWalkmanSpell: boolean
+}
+
+export interface TtsPublicStatus {
+  hasApiKey: boolean
+  apiKeyMask: string
+  cacheFiles: number
+  cacheBytes: number
+}
+
+export interface TtsSpeakResult {
+  ok: boolean
+  audioBase64?: string
+  mime?: string
+  engine?: string
+  cached?: boolean
+  fallbackUsed?: boolean
+  latencyMs?: number
+  error?: string
+}
+
+export type StudyKeyPreset = 'default' | 'mobile' | 'custom'
+
+export type StudyKeyAction =
+  | 'known'
+  | 'familiar'
+  | 'fuzzy'
+  | 'unknown'
+  | 'pronounce'
+  | 'next'
+  | 'prev'
+  | 'fav'
+  | 'toggleExamples'
+  | 'prevTab'
+  | 'nextTab'
+
+export interface StudyKeybindings {
+  preset: StudyKeyPreset
+  known: string
+  familiar: string
+  fuzzy: string
+  unknown: string
+  pronounce: string
+  next: string
+  prev: string
+  fav: string
+  toggleExamples: string
+  prevTab: string
+  nextTab: string
+}
+
 export interface Settings {
   settingsVersion?: number
   passThrough: boolean
@@ -148,6 +350,9 @@ export interface Settings {
   cloudWriteSync: boolean
   walkman: WalkmanConfig
   dictation: DictationConfig
+  ai: AiConfig
+  tts: TtsConfig
+  keybindings: StudyKeybindings
 }
 
 export interface LearnedRecord {
@@ -401,6 +606,83 @@ export interface LexisApi {
     version?: number
   }) => Promise<{ ok: boolean; error?: string; state?: AppState }>
   prefetchWords: (ids: number[]) => void
+  // AI Local Enhancement Layer (BYOK)
+  aiGetStatus: () => Promise<AiPublicStatus>
+  aiSetApiKey: (apiKey: string) => Promise<AiPublicStatus>
+  aiTestConnection: (override?: {
+    baseUrl?: string
+    model?: string
+    apiKey?: string
+    provider?: AiProviderPreset
+  }) => Promise<{ ok: boolean; latencyMs?: number; reply?: string; error?: string }>
+  aiClearCache: () => Promise<AiPublicStatus>
+  aiAbort: (requestId: string) => Promise<void>
+  aiGetWordNote: (word: string) => Promise<AiWordNote | null>
+  aiGenerateWordNote: (params: {
+    requestId: string
+    word: string
+    senses: WordSense[]
+    confuse: string[]
+    force?: boolean
+  }) => Promise<{ ok: boolean; note?: AiWordNote; cached?: boolean; error?: string }>
+  aiReviewSentence: (params: {
+    requestId: string
+    word: string
+    senses: WordSense[]
+    sentence: string
+  }) => Promise<{ ok: boolean; feedback?: string; error?: string }>
+  aiSaveWordSentence: (params: {
+    word: string
+    input: string
+    feedback: string
+  }) => Promise<AiWordNote | null>
+  aiDeleteWordSentence: (params: { word: string; id: string }) => Promise<AiWordNote | null>
+  aiListStories: () => Promise<AiStory[]>
+  aiDeleteStory: (id: string) => Promise<AiStory[]>
+  aiGenerateStory: (params: {
+    requestId: string
+    words: Array<{ w: string; meaning?: string }>
+    style: AiStoryStyle
+    level: AiStoryLevel
+  }) => Promise<{ ok: boolean; story?: AiStory; error?: string }>
+  aiContextLookup: (params: {
+    requestId: string
+    text: string
+    focusWord?: string
+  }) => Promise<{ ok: boolean; result?: AiLookupResult; error?: string }>
+  aiListNotebook: () => Promise<AiNotebookItem[]>
+  aiAddNotebook: (item: {
+    word: string
+    phonetic?: string
+    meaning: string
+    contextSentence?: string
+    note?: string
+  }) => Promise<AiNotebookItem[]>
+  aiRemoveNotebook: (id: string) => Promise<AiNotebookItem[]>
+  aiGetCoachReport: () => Promise<AiCoachReport | null>
+  aiGenerateCoachReport: (params: {
+    requestId: string
+    overview: OverviewData | null
+    bookName: string
+    learnedCount: number
+    totalCount: number
+    dailyGoal: number
+    weakWords: Array<{ id: number; w: string; meaning?: string; mark: string }>
+    favCount: number
+  }) => Promise<{ ok: boolean; report?: AiCoachReport; error?: string }>
+  // Custom TTS & Free Edge-TTS Fallback
+  ttsGetStatus: () => Promise<TtsPublicStatus>
+  ttsSetApiKey: (apiKey: string) => Promise<TtsPublicStatus>
+  ttsClearCache: () => Promise<TtsPublicStatus>
+  ttsSynthesize: (params: {
+    text: string
+    lang: TtsLang
+    rate?: number
+    overrideConfig?: Partial<TtsConfig>
+    overrideApiKey?: string
+    skipCache?: boolean
+  }) => Promise<TtsSpeakResult>
+  ttsPrefetch: (params: { text: string; lang: TtsLang; rate?: number }) => void
   // Main -> renderer events (return unsubscribe function)
   onInit: (fn: (state: AppState) => void) => () => void
   onWordsUpdated: (fn: (patches: WordMetaPatch[]) => void) => () => void
@@ -408,4 +690,6 @@ export interface LexisApi {
   onPause: (fn: (paused: boolean) => void) => () => void
   onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) => () => void
   onOpenSettings: (fn: () => void) => () => void
+  onAiStream: (fn: (ev: AiStreamEvent) => void) => () => void
+  onOpenAiLookup: (fn: (text: string) => void) => () => void
 }

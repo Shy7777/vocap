@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   globalShortcut,
   ipcMain,
@@ -28,7 +29,12 @@ import type {
   WordMark
 } from '@shared/types'
 import { VocapAssets } from './assets'
-import { DEFAULT_PROGRESS, DEFAULT_SETTINGS, VocapStore } from './store'
+import { DEFAULT_AI_CONFIG, DEFAULT_PROGRESS, DEFAULT_SETTINGS, VocapStore } from './store'
+import { VocapAiStore } from './aiStore'
+import { VocapAiClient } from './aiClient'
+import { registerAiIpc } from './aiIpc'
+import { VocapTtsService } from './ttsService'
+import { registerTtsIpc } from './ttsIpc'
 import { buildOverviewExport } from './overview-export'
 import { LexisClient } from './sync'
 
@@ -68,6 +74,9 @@ let tray: Tray | null = null
 let isQuitting = false
 
 const store = new VocapStore()
+const aiStore = new VocapAiStore()
+const aiClient = new VocapAiClient()
+const ttsService = new VocapTtsService()
 let assets: VocapAssets
 let cachedCatalog: RemoteWordBook[] = []
 let bootstrapPromise: Promise<void> | null = null
@@ -78,7 +87,10 @@ let overlayOpen = false
 let walkmanActive = false
 let walkmanPlaying = false
 let isDragging = false
+let lastMovedX: number | null = null
+let lastMovedY: number | null = null
 let registeredBossKey: string | null = null
+let registeredAiLookupKey: string | null = null
 let animTimer: NodeJS.Timeout | null = null
 let customAnchor: { left: number; right: number; bottom: number; align: 'left' | 'right' } | null =
   null
@@ -192,13 +204,37 @@ function setIgnoreMouse(ignore: boolean): void {
   }
 }
 
+function applyWindowBounds(rect: Electron.Rectangle): void {
+  if (!win || win.isDestroyed()) return
+  const target: Electron.Rectangle = {
+    x: Math.round(rect.x),
+    y: Math.round(rect.y),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height)
+  }
+  lastMovedX = null
+  lastMovedY = null
+  if (process.platform === 'win32') {
+    const wasResizable = win.isResizable()
+    if (!wasResizable) win.setResizable(true)
+    win.setMinimumSize(1, 1)
+    win.setMaximumSize(0, 0)
+    win.setBounds(target, false)
+    win.setMinimumSize(target.width, target.height)
+    win.setMaximumSize(target.width, target.height)
+    if (!wasResizable) win.setResizable(false)
+  } else {
+    win.setBounds(target, false)
+  }
+}
+
 function applyCapsuleWidthBounds(): void {
   if (!win || win.isDestroyed() || !collapsed || isDragging) return
   const nextW = capsuleWidth
-  const cur = win.getBounds()
+  const [curX, curY] = win.getPosition()
   const display = screen.getDisplayNearestPoint({
-    x: cur.x + Math.round(cur.width / 2),
-    y: cur.y + Math.round(cur.height / 2)
+    x: curX + Math.round(nextW / 2),
+    y: curY + Math.round(CAPSULE_H / 2)
   })
   const wa = display.workArea
   let nextX: number
@@ -210,7 +246,7 @@ function applyCapsuleWidthBounds(): void {
     nextX = Math.round(customAnchor.right - nextW)
   }
   nextX = Math.max(wa.x + 8, Math.min(nextX, wa.x + wa.width - nextW - 8))
-  win.setBounds({ x: nextX, y: cur.y, width: nextW, height: CAPSULE_H })
+  applyWindowBounds({ x: nextX, y: curY, width: nextW, height: CAPSULE_H })
   if (customAnchor) {
     customAnchor = {
       ...customAnchor,
@@ -226,8 +262,18 @@ function animateTo(expandedTarget: boolean): void {
     clearTimeout(animTimer)
     animTimer = null
   }
-  const from = win.getBounds()
+  const [fromX, fromY] = win.getPosition()
+  const fromSize = expandedTarget ? collapsedSize() : EXPANDED
+  const from = { x: fromX, y: fromY, width: fromSize.w, height: fromSize.h }
   const to = targetBounds(expandedTarget ? EXPANDED : collapsedSize())
+  const isWin = process.platform === 'win32'
+  if (isWin) {
+    win.setResizable(true)
+    win.setMinimumSize(1, 1)
+    win.setMaximumSize(0, 0)
+  }
+  lastMovedX = null
+  lastMovedY = null
   const steps = 10
   let i = 0
   const tick = (): void => {
@@ -235,16 +281,22 @@ function animateTo(expandedTarget: boolean): void {
     i++
     const t = i / steps
     const ease = 1 - Math.pow(1 - t, 3)
-    win.setBounds({
+    const stepRect = {
       x: Math.round(from.x + (to.x - from.x) * ease),
       y: Math.round(from.y + (to.y - from.y) * ease),
       width: Math.round(from.width + (to.width - from.width) * ease),
       height: Math.round(from.height + (to.height - from.height) * ease)
-    })
+    }
+    win.setBounds(stepRect, false)
     if (i < steps) {
       animTimer = setTimeout(tick, 12)
     } else {
       animTimer = null
+      if (isWin) {
+        win.setMinimumSize(to.width, to.height)
+        win.setMaximumSize(to.width, to.height)
+        win.setResizable(false)
+      }
       // Snap to the latest measured capsuleWidth reported during the collapse animation
       if (!expandedTarget && collapsed) {
         applyCapsuleWidthBounds()
@@ -306,6 +358,35 @@ function registerBossShortcut(): void {
   }
 }
 
+async function openAiLookupFromClipboard(): Promise<void> {
+  const raw = await Promise.resolve(clipboard.readText())
+  const text = String(raw || '')
+    .trim()
+    .slice(0, 1200)
+  showAndFocusApp(true)
+  send('open-ai-lookup', text)
+}
+
+function registerAiLookupShortcut(): void {
+  if (registeredAiLookupKey) {
+    try {
+      globalShortcut.unregister(registeredAiLookupKey)
+    } catch {
+      // ignore
+    }
+    registeredAiLookupKey = null
+  }
+  if (!store.settings.ai?.enabled || !store.settings.ai?.enableLookupShortcut) return
+  const key = store.settings.ai.lookupShortcut || DEFAULT_AI_CONFIG.lookupShortcut
+  try {
+    if (globalShortcut.register(key, () => openAiLookupFromClipboard())) {
+      registeredAiLookupKey = key
+    }
+  } catch (err) {
+    console.warn('[shortcut] failed registering aiLookupShortcut:', key, err)
+  }
+}
+
 function applySideEffects(syncLoginItem = false): void {
   if (!win || win.isDestroyed()) return
   win.setContentProtection(!!store.settings.contentProtection)
@@ -324,6 +405,7 @@ function applySideEffects(syncLoginItem = false): void {
     }
   }
   registerBossShortcut()
+  registerAiLookupShortcut()
   if (collapsed) {
     setIgnoreMouse(!!store.settings.passThrough)
   }
@@ -850,7 +932,7 @@ function quitAppCleanly(): void {
 function resetWindowPosition(): void {
   customAnchor = null
   if (win && !win.isDestroyed()) {
-    win.setBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
+    applyWindowBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
   }
 }
 
@@ -916,12 +998,13 @@ function createWindow(): void {
     ...bounds,
     ...(appIcon.isEmpty() ? {} : { icon: appIcon }),
     ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
+    ...(process.platform === 'win32' ? { thickFrame: false } : {}),
     show: false,
     frame: false,
     transparent: true,
     hasShadow: false,
     roundedCorners: false,
-    resizable: true,
+    resizable: false,
     movable: true,
     alwaysOnTop: true,
     skipTaskbar: process.platform !== 'darwin',
@@ -938,6 +1021,13 @@ function createWindow(): void {
   })
 
   win.setHasShadow(false)
+  if (process.platform === 'win32') {
+    win.setMinimumSize(bounds.width, bounds.height)
+    win.setMaximumSize(bounds.width, bounds.height)
+  }
+  win.on('will-resize', (ev) => {
+    ev.preventDefault()
+  })
   keepTopmost()
   win.showInactive()
 
@@ -1113,6 +1203,15 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
           {
             label: '随身听：下一词',
             click: () => send('walkman-cmd', 'next')
+          }
+        ]
+      : []),
+    ...(store.settings.ai?.enabled
+      ? [
+          {
+            label: 'AI 剪贴板语境精讲',
+            accelerator: isMac ? 'Command+Shift+E' : 'Control+Shift+E',
+            click: () => openAiLookupFromClipboard()
           }
         ]
       : []),
@@ -1299,7 +1398,21 @@ function registerCdnHeaderStrip(): void {
 function registerIpc(): void {
   ipcMain.handle('get-state', () => buildState())
   ipcMain.handle('get-detail', (_e, id: number) => assets.getDetail(id))
-  ipcMain.handle('lookup-word', (_e, word: string) => assets.lookupWord(word))
+  ipcMain.handle('lookup-word', (_e, word: string) =>
+    assets.lookupWord(word, async (words) => {
+      // Use guest client for dictionary ZPK lookup so it works offline-of-login and never touches user session tokens
+      const guest = new LexisClient({
+        uid: '0',
+        udid: store.deviceIdentity.udid,
+        device: store.deviceIdentity.device
+      })
+      const r = await guest.zpksByWords(words)
+      if (r.rc !== 200) {
+        throw new Error(r.err?.user_msg || `rc ${r.rc}`)
+      }
+      return r.zpks
+    })
+  )
   ipcMain.handle('get-audio', (_e, { id, kind }: { id: number; kind: AccentType }) =>
     assets.getAudioBase64(id, kind)
   )
@@ -1375,6 +1488,10 @@ function registerIpc(): void {
   })
   ipcMain.on('set-dragging', (_e, v: boolean) => {
     isDragging = !!v
+    if (!isDragging) {
+      lastMovedX = null
+      lastMovedY = null
+    }
   })
   ipcMain.on('fit-capsule-width', (_e, rawWidth: number) => {
     const nextW = Math.max(
@@ -1388,23 +1505,36 @@ function registerIpc(): void {
     if (!widthChanged && Math.abs(curW - nextW) < 2) return
     applyCapsuleWidthBounds()
   })
-  ipcMain.handle('get-bounds', () => (win && !win.isDestroyed() ? win.getBounds() : null))
+  ipcMain.handle('get-bounds', () => {
+    if (!win || win.isDestroyed()) return null
+    const [x, y] = win.getPosition()
+    const size = collapsed ? collapsedSize() : EXPANDED
+    return { x, y, width: size.w, height: size.h }
+  })
   ipcMain.on('move-window', (_e, pos: { x: number; y: number }) => {
     if (!win || win.isDestroyed() || !pos) return
-    const cur = win.getBounds()
     const nextX = Math.round(pos.x)
     const nextY = Math.round(pos.y)
-    win.setBounds({ x: nextX, y: nextY, width: cur.width, height: cur.height })
+    if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) return
+    if (lastMovedX === nextX && lastMovedY === nextY) return
+    lastMovedX = nextX
+    lastMovedY = nextY
+
+    // Use setPosition (SWP_NOSIZE on Win32) instead of setBounds(cur.width, cur.height)
+    // to prevent Windows fractional-DPI (125%/150%) getBounds/setBounds runaway window inflation.
+    win.setPosition(nextX, nextY, false)
+
+    const size = collapsed ? collapsedSize() : EXPANDED
     const display = screen.getDisplayNearestPoint({
-      x: nextX + Math.round(cur.width / 2),
-      y: nextY + Math.round(cur.height / 2)
+      x: nextX + Math.round(size.w / 2),
+      y: nextY + Math.round(size.h / 2)
     })
     const wa = display.workArea
-    const centerX = nextX + cur.width / 2
+    const centerX = nextX + size.w / 2
     customAnchor = {
       left: nextX,
-      right: nextX + cur.width,
-      bottom: nextY + cur.height,
+      right: nextX + size.w,
+      bottom: nextY + size.h,
       align: centerX < wa.x + wa.width / 2 ? 'left' : 'right'
     }
   })
@@ -1444,7 +1574,19 @@ function registerIpc(): void {
     if (merged.passThrough === true) {
       merged.hoverExpand = true
     }
-    store.settings = { ...store.settings, ...merged }
+    store.settings = {
+      ...store.settings,
+      ...merged,
+      ...(merged.walkman ? { walkman: { ...store.settings.walkman, ...merged.walkman } } : {}),
+      ...(merged.dictation
+        ? { dictation: { ...store.settings.dictation, ...merged.dictation } }
+        : {}),
+      ...(merged.ai ? { ai: { ...store.settings.ai, ...merged.ai } } : {}),
+      ...(merged.tts ? { tts: { ...store.settings.tts, ...merged.tts } } : {}),
+      ...(merged.keybindings
+        ? { keybindings: { ...store.settings.keybindings, ...merged.keybindings } }
+        : {})
+    }
     store.saveSettings()
     applySideEffects(loginItemChanged)
     return store.settings
@@ -1564,7 +1706,7 @@ function registerIpc(): void {
     const wa = screen.getPrimaryDisplay().workArea
     const w = Math.min(size.w, wa.width)
     const h = Math.min(size.h, wa.height)
-    win.setBounds({
+    applyWindowBounds({
       x: Math.round(wa.x + wa.width - w - MARGIN),
       y: Math.round(wa.y + wa.height - h - MARGIN),
       width: w,
@@ -1791,6 +1933,17 @@ app.whenReady().then(() => {
   }
   registerCdnHeaderStrip()
   registerIpc()
+  registerAiIpc({
+    store,
+    aiStore,
+    aiClient,
+    sendStream: (ev) => send('ai-stream', ev)
+  })
+  registerTtsIpc({
+    store,
+    aiStore,
+    ttsService
+  })
   setupApplicationMenu()
   createWindow()
   createTray()
@@ -1884,6 +2037,7 @@ app.whenReady().then(() => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  aiClient.abortAll()
   assets?.flushCaches()
   if (store.session && store.settings.cloudWriteSync && activeMs > 5000) {
     void pushDuration(activeMs, activeSince || Date.now() - activeMs)
