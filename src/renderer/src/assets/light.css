@@ -6,7 +6,7 @@
   --foreground: #141720;
   --contrast: #0f172a;
   --surface: rgb(15 23 42 / 4%);
-  --card: rgb(255 255 255 / calc(var(--lexis-card-alpha, 0.92) * 0.85));
+  --card: rgb(255 255 255 / calc(var(--lexis-card-alpha, 0.92) * 0.76 + 0.16));
   --card-foreground: var(--foreground);
   --popover: #ffffff;
   --popover-foreground: var(--foreground);
@@ -93,4 +93,12 @@
   .lexis-scroll::-webkit-scrollbar-thumb:hover {
     background: rgb(15 23 42 / 32%);
   }
+}
+
+:root[data-skin='light'][data-low-card-alpha='true'] {
+  --foreground: #090c10;
+  --muted-foreground: #1e293b;
+  --accent-foreground: #92400e;
+  --line: rgb(15 23 42 / 14%);
+  --line-soft: rgb(15 23 42 / 9%);
 }
