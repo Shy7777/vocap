@@ -143,7 +143,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
   <div class="lexis-drawer-surface fixed inset-0 z-30 flex flex-col overflow-hidden rounded-[22px]">
     <!-- Header -->
     <div
-      class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-3 cursor-grab active:cursor-grabbing"
+      class="lexis-topbar flex items-center justify-between border-b border-line px-3.5 py-3 cursor-grab active:cursor-grabbing"
       @mousedown="onHeaderMouseDown"
     >
       <div class="flex items-center gap-1.5">
@@ -177,7 +177,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
             <div class="space-y-1.5">
               <button
                 type="button"
-                class="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-2 text-left transition-colors hover:border-primary/45 cursor-pointer"
+                class="flex w-full items-center justify-between rounded-lg border border-line bg-well px-2.5 py-2 text-left transition-colors hover:border-primary/45 cursor-pointer"
                 data-act="mc-walkman-review"
                 @click="openReviewPicker('walkman-review')"
               >
@@ -192,7 +192,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
 
               <button
                 type="button"
-                class="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-2 text-left transition-colors hover:border-primary/45 cursor-pointer"
+                class="flex w-full items-center justify-between rounded-lg border border-line bg-well px-2.5 py-2 text-left transition-colors hover:border-primary/45 cursor-pointer"
                 data-act="mc-walkman-preview"
                 @click="emit('openWalkman', 'preview', true)"
               >
@@ -221,7 +221,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
             <div class="space-y-1.5">
               <button
                 type="button"
-                class="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-2 text-left transition-colors hover:border-sky-400/50 cursor-pointer"
+                class="flex w-full items-center justify-between rounded-lg border border-line bg-well px-2.5 py-2 text-left transition-colors hover:border-sky-400/50 cursor-pointer"
                 data-act="mc-dictation-units"
                 @click="emit('openDictationUnits')"
               >
@@ -236,7 +236,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
 
               <button
                 type="button"
-                class="flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-2 text-left transition-colors hover:border-sky-400/50 cursor-pointer"
+                class="flex w-full items-center justify-between rounded-lg border border-line bg-well px-2.5 py-2 text-left transition-colors hover:border-sky-400/50 cursor-pointer"
                 data-act="mc-dictation-quiz"
                 @click="openReviewPicker('dictation-quiz')"
               >
@@ -271,7 +271,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
           <div class="grid grid-cols-2 gap-2">
             <button
               type="button"
-              class="flex items-center justify-between rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-2 text-left transition-colors hover:border-violet-400/50 cursor-pointer"
+              class="flex items-center justify-between rounded-lg border border-line bg-well px-2.5 py-2 text-left transition-colors hover:border-violet-400/50 cursor-pointer"
               data-act="mc-ai-story"
               @click="emit('openAiStory')"
             >
@@ -284,7 +284,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
 
             <button
               type="button"
-              class="flex items-center justify-between rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-2 text-left transition-colors hover:border-violet-400/50 cursor-pointer"
+              class="flex items-center justify-between rounded-lg border border-line bg-well px-2.5 py-2 text-left transition-colors hover:border-violet-400/50 cursor-pointer"
               data-act="mc-ai-lookup"
               @click="emit('openAiLookup', 'lookup')"
             >
@@ -302,7 +302,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
 
         <Card
           v-else
-          class="flex items-center justify-between gap-2 border-white/[0.08] bg-white/[0.025] px-3 py-2.5"
+          class="flex items-center justify-between gap-2 border-line bg-contrast/[0.025] px-3 py-2.5"
         >
           <div class="flex items-center gap-2 min-w-0">
             <Sparkles class="h-3.5 w-3.5 text-primary shrink-0" />
@@ -325,10 +325,10 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
         </Card>
 
         <!-- Content List (§1) -->
-        <Card class="divide-y divide-white/[0.06] overflow-hidden">
+        <Card class="divide-y divide-line-soft overflow-hidden">
           <button
             type="button"
-            class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
+            class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-item-hover cursor-pointer"
             data-act="mc-wordbook"
             @click="emit('openWordbook', 'all', null)"
           >
@@ -349,7 +349,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
 
           <button
             type="button"
-            class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
+            class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-item-hover cursor-pointer"
             data-act="mc-today-learned"
             @click="emit('openWordbook', 'reviewing', todayList.length ? '今天' : 'all')"
           >
@@ -370,7 +370,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
 
           <button
             type="button"
-            class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
+            class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-item-hover cursor-pointer"
             data-act="mc-all-learned"
             @click="emit('openWordbook', 'reviewing', 'all')"
           >
@@ -391,7 +391,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
 
           <button
             type="button"
-            class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
+            class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-item-hover cursor-pointer"
             data-act="mc-favs"
             @click="emit('openFavQueue')"
           >
@@ -413,10 +413,12 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
       <!-- Shared Source Picker Sheet for 回顾 / 随堂测 (§1) -->
       <div
         v-if="sourcePickerFor !== 'none'"
-        class="absolute inset-0 z-20 flex flex-col justify-end bg-black/55 backdrop-blur-[1px]"
+        class="absolute inset-0 z-20 flex flex-col justify-end bg-scrim backdrop-blur-[1px]"
         @click.self="closePicker"
       >
-        <div class="rounded-t-2xl border-t border-white/15 bg-[#151822] p-4 shadow-2xl space-y-2.5">
+        <div
+          class="rounded-t-2xl border-t border-contrast/15 bg-sheet dark:bg-[#151822] p-4 shadow-2xl space-y-2.5"
+        >
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-foreground">
               {{
@@ -430,10 +432,10 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
             </Button>
           </div>
 
-          <Card class="divide-y divide-white/[0.06] overflow-hidden">
+          <Card class="divide-y divide-line-soft overflow-hidden">
             <button
               type="button"
-              class="flex w-full items-center justify-between px-3.5 py-3 text-left text-xs transition-colors hover:bg-white/[0.04] cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
+              class="flex w-full items-center justify-between px-3.5 py-3 text-left text-xs transition-colors hover:bg-item-hover cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
               :disabled="todayList.length === 0"
               data-act="picker-today"
               @click="pickSource('today')"
@@ -444,7 +446,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
 
             <button
               type="button"
-              class="flex w-full items-center justify-between px-3.5 py-3 text-left text-xs transition-colors hover:bg-white/[0.04] cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
+              class="flex w-full items-center justify-between px-3.5 py-3 text-left text-xs transition-colors hover:bg-item-hover cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
               :disabled="reviewList.length === 0"
               data-act="picker-review"
               @click="pickSource('review')"
@@ -456,7 +458,7 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
             <button
               v-if="todayList.length === 0 && reviewList.length === 0"
               type="button"
-              class="flex w-full items-center justify-between px-3.5 py-3 text-left text-xs transition-colors hover:bg-white/[0.04] cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
+              class="flex w-full items-center justify-between px-3.5 py-3 text-left text-xs transition-colors hover:bg-item-hover cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
               :disabled="learnedList.length === 0"
               data-act="picker-learned"
               @click="pickSource('learned')"

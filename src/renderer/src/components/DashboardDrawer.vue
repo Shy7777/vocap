@@ -157,7 +157,7 @@ function toggleCatalog(): void {
   <div class="lexis-drawer-surface fixed inset-0 z-30 flex flex-col overflow-hidden rounded-[22px]">
     <!-- Header -->
     <div
-      class="flex items-center justify-between border-b border-white/[0.08] px-4 py-3 cursor-grab active:cursor-grabbing"
+      class="lexis-topbar flex items-center justify-between border-b border-line px-4 py-3 cursor-grab active:cursor-grabbing"
       @mousedown="onHeaderMouseDown"
     >
       <div class="flex items-center gap-2">
@@ -228,7 +228,7 @@ function toggleCatalog(): void {
         <button
           type="button"
           data-act="open-overview"
-          class="group flex w-full items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-left transition-colors hover:border-primary/35 hover:bg-primary/[0.08]"
+          class="group flex w-full items-center justify-between rounded-xl border border-line bg-surface px-3 py-2 text-left transition-colors hover:border-primary/35 hover:bg-primary/[0.08]"
           @click="emit('openOverview')"
         >
           <div class="flex items-center gap-2">
@@ -326,8 +326,8 @@ function toggleCatalog(): void {
                 ? 'border-primary/45 bg-primary/18 text-primary font-semibold'
                 : cell.studied
                   ? 'border-emerald-500/35 bg-emerald-500/14 text-emerald-200'
-                  : 'border-white/[0.06] bg-white/[0.03] text-muted-foreground/75',
-              cell.isToday ? 'ring-1 ring-white/60' : ''
+                  : 'border-line-soft bg-contrast/[0.03] text-muted-foreground/75',
+              cell.isToday ? 'ring-1 ring-contrast/60' : ''
             ]"
           >
             <span>{{ cell.dayNum }}</span>
@@ -407,7 +407,7 @@ function toggleCatalog(): void {
           <div
             v-for="lb in localBooks"
             :key="lb.id"
-            class="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-1.5"
+            class="flex items-center justify-between gap-2 rounded-lg border border-contrast/[0.06] bg-contrast/[0.03] px-2.5 py-1.5"
           >
             <div class="min-w-0 flex-1">
               <div class="truncate text-xs font-medium text-foreground/90">{{ lb.name }}</div>
@@ -468,7 +468,7 @@ function toggleCatalog(): void {
             </span>
           </div>
 
-          <div class="relative">
+          <div class="lexis-search relative">
             <Search
               class="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground"
             />
@@ -489,7 +489,7 @@ function toggleCatalog(): void {
             <div
               v-for="b in filteredBooks"
               :key="`${b.code}-${b.id}`"
-              class="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-1.5"
+              class="flex items-center justify-between gap-2 rounded-lg border border-line-soft bg-contrast/[0.03] px-2.5 py-1.5"
             >
               <div class="min-w-0 flex-1">
                 <div class="truncate text-xs font-medium text-foreground/90">{{ b.name }}</div>

@@ -1109,6 +1109,7 @@ export function useLexisApp() {
   let offPause: (() => void) | null = null
   let offWalkmanCmd: (() => void) | null = null
   let offOpenSettings: (() => void) | null = null
+  let offSelectSkin: (() => void) | null = null
   let offOpenAiLookup: (() => void) | null = null
 
   onMounted(async () => {
@@ -1143,6 +1144,9 @@ export function useLexisApp() {
     })
     offOpenAiLookup = window.api.onOpenAiLookup((text) => {
       openAiLookup(text, 'lookup', false)
+    })
+    offSelectSkin = window.api.onSelectSkin((skin) => {
+      if (state.value?.settings.skin !== skin) void saveSettings({ skin })
     })
 
     state.value = await window.api.getState()
@@ -1193,6 +1197,7 @@ export function useLexisApp() {
     offPause?.()
     offWalkmanCmd?.()
     offOpenSettings?.()
+    offSelectSkin?.()
     offOpenAiLookup?.()
     window.removeEventListener('keydown', handleKeydown)
     if (rotateTimer) clearInterval(rotateTimer)

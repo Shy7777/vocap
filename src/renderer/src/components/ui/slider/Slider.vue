@@ -30,7 +30,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       cn('relative flex w-full touch-none select-none items-center cursor-pointer', props.class)
     "
   >
-    <SliderTrack class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-white/[0.12]">
+    <SliderTrack class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-contrast/[0.12]">
       <SliderRange class="absolute h-full bg-primary" />
     </SliderTrack>
     <SliderThumb

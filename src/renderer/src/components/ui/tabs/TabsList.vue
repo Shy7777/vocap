@@ -17,7 +17,7 @@ const delegatedProps = computed(() => {
     v-bind="delegatedProps"
     :class="
       cn(
-        'inline-flex items-center justify-center rounded-lg bg-white/[0.05] p-0.5 text-muted-foreground',
+        'inline-flex items-center justify-center rounded-lg bg-contrast/[0.05] p-0.5 text-muted-foreground',
         props.class
       )
     "

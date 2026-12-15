@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import './dingtalk.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -23,6 +24,17 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-contrast: var(--contrast);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-surface: var(--surface);
+  --color-item-hover: var(--item-hover);
+  --color-toolbar: var(--toolbar);
+  --color-footer: var(--footer);
+  --color-well: var(--well);
+  --color-sheet: var(--sheet);
+  --color-scrim: var(--scrim);
+  --color-progress-end: var(--progress-end);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -51,6 +63,26 @@
   --border: rgba(255, 255, 255, 0.09);
   --input: rgba(255, 255, 255, 0.1);
   --ring: rgba(255, 159, 46, 0.45);
+  --contrast: #fff;
+  --line: rgb(255 255 255 / 8%);
+  --line-soft: rgb(255 255 255 / 6%);
+  --surface: rgb(255 255 255 / 4%);
+  --item-hover: rgb(255 255 255 / 4%);
+  --toolbar: rgb(0 0 0 / 15%);
+  --footer: rgb(0 0 0 / 20%);
+  --well: rgb(0 0 0 / 25%);
+  --sheet: #14161e;
+  --scrim: rgb(0 0 0 / 55%);
+  --progress-end: #ffbe5c;
+  --glow: 255, 159, 46;
+  --chart-learn: #f59e0b;
+  --chart-review: #a78bfa;
+  --chart-label: rgb(255 255 255 / 45%);
+  --chart-value: rgb(255 255 255 / 78%);
+  --chart-axis: rgb(255 255 255 / 38%);
+  --chart-guide: rgb(255 255 255 / 4.5%);
+  --chart-guide-selected: rgb(255 255 255 / 11%);
+  --chart-trend: rgb(148 163 184 / 58%);
   --radius: 0.75rem;
 }
 

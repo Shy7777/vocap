@@ -444,7 +444,7 @@ onUnmounted(() => {
     <!-- STEP 1: 随堂测来源选择 (§3.2) -->
     <template v-if="step === 'source'">
       <div
-        class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-3 cursor-grab active:cursor-grabbing"
+        class="lexis-topbar flex items-center justify-between border-b border-line px-3.5 py-3 cursor-grab active:cursor-grabbing"
         @mousedown="onHeaderMouseDown"
       >
         <div class="flex items-center gap-1.5">
@@ -469,10 +469,10 @@ onUnmounted(() => {
           选择本轮听写词表范围，听写过程将随机打乱顺序，且不计入服务端成绩。
         </p>
 
-        <Card class="divide-y divide-white/[0.06] overflow-hidden">
+        <Card class="divide-y divide-line-soft overflow-hidden">
           <button
             type="button"
-            class="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 hover:bg-white/[0.04]"
+            class="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 hover:bg-item-hover"
             :disabled="todayList.length === 0"
             data-act="dictation-src-today"
             @click="pickSource('today')"
@@ -491,7 +491,7 @@ onUnmounted(() => {
 
           <button
             type="button"
-            class="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 hover:bg-white/[0.04]"
+            class="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 hover:bg-item-hover"
             :disabled="reviewList.length === 0"
             data-act="dictation-src-review"
             @click="pickSource('review')"
@@ -510,7 +510,7 @@ onUnmounted(() => {
 
           <button
             type="button"
-            class="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 hover:bg-white/[0.04]"
+            class="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 hover:bg-item-hover"
             :disabled="learnedList.length === 0"
             data-act="dictation-src-learned"
             @click="pickSource('learned')"
@@ -561,7 +561,7 @@ onUnmounted(() => {
     <!-- STEP 3: 听写设置 (§3.4) -->
     <template v-else-if="step === 'setup'">
       <div
-        class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-3 cursor-grab active:cursor-grabbing"
+        class="lexis-topbar flex items-center justify-between border-b border-line px-3.5 py-3 cursor-grab active:cursor-grabbing"
         @mousedown="onHeaderMouseDown"
       >
         <div class="flex min-w-0 items-center gap-1.5">
@@ -595,7 +595,7 @@ onUnmounted(() => {
               :class="
                 config.mode === 'pronunciation'
                   ? 'border-primary/60 bg-primary/15 text-foreground'
-                  : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:border-white/20'
+                  : 'border-contrast/10 bg-contrast/[0.03] text-muted-foreground hover:border-contrast/20'
               "
               data-act="dictation-mode-pron"
               @click="setMode('pronunciation')"
@@ -613,7 +613,7 @@ onUnmounted(() => {
               :class="
                 config.mode === 'meaning'
                   ? 'border-primary/60 bg-primary/15 text-foreground'
-                  : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:border-white/20'
+                  : 'border-contrast/10 bg-contrast/[0.03] text-muted-foreground hover:border-contrast/20'
               "
               data-act="dictation-mode-meaning"
               @click="setMode('meaning')"
@@ -628,7 +628,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Repeat & Interval & Auto-next -->
-        <Card class="divide-y divide-white/[0.06]">
+        <Card class="divide-y divide-line-soft">
           <div class="flex items-center justify-between px-3.5 py-3 text-xs">
             <span>{{ playUnitLabel }}播放次数</span>
             <div class="flex gap-1.5">
@@ -696,7 +696,7 @@ onUnmounted(() => {
     <template v-else>
       <!-- Header -->
       <div
-        class="flex items-center justify-between border-b border-white/[0.08] px-3.5 py-3 cursor-grab active:cursor-grabbing"
+        class="lexis-topbar flex items-center justify-between border-b border-line px-3.5 py-3 cursor-grab active:cursor-grabbing"
         @mousedown="onHeaderMouseDown"
       >
         <div class="flex min-w-0 items-center gap-1.5">
@@ -814,7 +814,7 @@ onUnmounted(() => {
                 </button>
               </div>
 
-              <div class="mt-3 space-y-1.5 border-t border-white/[0.06] pt-3">
+              <div class="mt-3 space-y-1.5 border-t border-line-soft pt-3">
                 <div
                   v-for="(s, idx) in (activeWord.senses || []).slice(0, 4)"
                   :key="idx"
@@ -842,13 +842,13 @@ onUnmounted(() => {
         <!-- Backdrop for Inline Settings / Playlist Sheet -->
         <div
           v-if="activeSubPanel !== 'none'"
-          class="absolute inset-0 z-20 flex flex-col justify-end bg-black/55 backdrop-blur-[1px]"
+          class="absolute inset-0 z-20 flex flex-col justify-end bg-scrim backdrop-blur-[1px]"
           @click.self="closeSubPanel"
         >
           <!-- Inline Settings Sheet -->
           <div
             v-if="activeSubPanel === 'settings'"
-            class="rounded-t-2xl border-t border-white/15 bg-[#14161e] p-4 shadow-2xl space-y-3"
+            class="rounded-t-2xl border-t border-contrast/15 bg-sheet p-4 shadow-2xl space-y-3"
           >
             <div class="flex items-center justify-between">
               <span class="text-xs font-semibold">听写播放设置</span>
@@ -918,15 +918,17 @@ onUnmounted(() => {
           <!-- Inline Shuffled Playlist / Answer Check Sheet -->
           <div
             v-else-if="activeSubPanel === 'playlist'"
-            class="flex max-h-[75%] flex-col rounded-t-2xl border-t border-white/15 bg-[#14161e] shadow-2xl"
+            class="flex max-h-[75%] flex-col rounded-t-2xl border-t border-contrast/15 bg-sheet shadow-2xl"
           >
-            <div class="flex items-center justify-between border-b border-white/[0.08] px-4 py-2.5">
+            <div class="flex items-center justify-between border-b border-line px-4 py-2.5">
               <span class="text-xs font-semibold">本轮随机词表（{{ playlist.length }} 词）</span>
               <Button variant="ghost" size="icon-sm" @click="closeSubPanel">
                 <X class="h-3.5 w-3.5" />
               </Button>
             </div>
-            <div class="lexis-scroll flex-1 divide-y divide-white/[0.05] overflow-y-auto px-3 py-1">
+            <div
+              class="lexis-scroll flex-1 divide-y divide-contrast/[0.05] overflow-y-auto px-3 py-1"
+            >
               <button
                 v-for="(w, i) in playlist"
                 :key="w.id"
@@ -952,9 +954,7 @@ onUnmounted(() => {
       </div>
 
       <!-- Bottom Official Transport Bar (§3.5): 列表 / 上一词 / 暂停·播放 / 下一词 / 👁 -->
-      <div
-        class="flex items-center justify-between border-t border-white/[0.08] bg-black/25 px-4 py-2.5"
-      >
+      <div class="flex items-center justify-between border-t border-line bg-well px-4 py-2.5">
         <Button
           variant="ghost"
           size="icon"
@@ -1001,10 +1001,10 @@ onUnmounted(() => {
       <!-- Exit Confirmation Dialog (§3.5) -->
       <div
         v-if="exitConfirmOpen"
-        class="absolute inset-0 z-40 flex items-center justify-center bg-black/65 px-6 backdrop-blur-xs"
+        class="absolute inset-0 z-40 flex items-center justify-center bg-scrim dark:bg-black/65 px-6 backdrop-blur-xs"
       >
         <div
-          class="w-full max-w-[300px] rounded-2xl border border-white/15 bg-[#181b25] p-5 text-center shadow-2xl"
+          class="lexis-dialog w-full max-w-[300px] rounded-2xl border border-contrast/15 bg-popover dark:bg-[#181b25] p-5 text-center shadow-2xl"
         >
           <div
             class="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-primary/15 text-primary"

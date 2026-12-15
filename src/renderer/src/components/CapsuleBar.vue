@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Disc3, Film, Headphones, Pause, Play, SkipForward, Star } from '@lucide/vue'
+import type { Skin } from '@shared/skins'
 import type { AccentType, DataSourceMode, WordItem } from '@shared/types'
 import { WALKMAN_MODE_META, type WalkmanController } from '@renderer/composables/useWalkman'
 
 const props = defineProps<{
+  skin: Skin
   word: WordItem | null
   loggedIn: boolean
   dataSource?: DataSourceMode
@@ -81,6 +83,7 @@ function syncWidth(): void {
 watch(
   [
     () => isWalkman.value,
+    () => props.skin,
     () => props.loggedIn,
     () => displayWord.value?.id,
     () => shortMeaning.value,
@@ -289,7 +292,7 @@ onUnmounted(() => {
   <!-- Visible capsule bar (fixed 46px height so it can never stretch vertically during animations or HMR reloads) -->
   <div
     class="lexis-capsule-surface fixed inset-x-0 bottom-0 flex h-[46px] items-center gap-2.5 rounded-[23px] px-3.5 cursor-grab active:cursor-grabbing overflow-hidden transition-colors"
-    :class="isWalkman ? 'border-primary/35 hover:border-primary/55' : 'hover:border-white/25'"
+    :class="isWalkman ? 'border-primary/35 hover:border-primary/55' : 'hover:border-contrast/25'"
     style="-webkit-app-region: no-drag"
     :title="
       isWalkman
@@ -341,10 +344,10 @@ onUnmounted(() => {
             class="transition-all duration-100"
             :class="
               wmActiveLetter === i
-                ? 'scale-115 text-primary drop-shadow-[0_0_8px_rgba(255,159,46,0.9)]'
+                ? 'scale-115 text-primary drop-shadow-[0_0_8px_rgba(var(--glow),0.9)]'
                 : wmActiveLetter > i
                   ? 'text-primary/80'
-                  : 'text-white/60'
+                  : 'text-contrast/60'
             "
           >
             {{ ch }}
@@ -385,7 +388,7 @@ onUnmounted(() => {
         </span>
         <span
           class="min-w-0 flex-1 truncate text-[12.5px] transition-colors"
-          :class="wmStage === 'meaning' ? 'text-primary font-medium' : 'text-white/78'"
+          :class="wmStage === 'meaning' ? 'text-primary font-medium' : 'text-contrast/78'"
         >
           {{ shortMeaning }}
         </span>
@@ -400,7 +403,7 @@ onUnmounted(() => {
           :class="
             wmPlaying
               ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-              : 'bg-white/12 text-foreground hover:bg-white/20'
+              : 'bg-contrast/12 text-foreground hover:bg-contrast/20'
           "
           :title="wmPlaying ? '暂停随身听 (Space)' : '继续播放 (Space)'"
           data-act="capsule-wm-toggle"
@@ -411,7 +414,7 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.08] text-white/80 hover:bg-white/18 hover:text-foreground transition-colors cursor-pointer"
+          class="flex h-6 w-6 items-center justify-center rounded-full bg-contrast/[0.08] text-contrast/80 hover:bg-contrast/18 hover:text-foreground transition-colors cursor-pointer"
           title="下一词 (→)"
           data-act="capsule-wm-next"
           @click.stop="onWalkmanNext"
@@ -419,7 +422,7 @@ onUnmounted(() => {
           <SkipForward class="h-3 w-3" />
         </button>
         <span
-          class="rounded-full bg-white/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-white/65"
+          class="rounded-full bg-contrast/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-contrast/65"
         >
           {{ wmIndex + 1 }}/{{ wmTotal }}
         </span>
@@ -430,7 +433,7 @@ onUnmounted(() => {
     <template v-else>
       <span
         class="h-2 w-2 rounded-full shrink-0 transition-all"
-        :class="paused ? 'bg-white/30' : 'bg-primary shadow-[0_0_10px_rgba(255,159,46,0.85)]'"
+        :class="paused ? 'bg-contrast/30' : 'bg-primary shadow-[0_0_10px_rgba(var(--glow),0.85)]'"
       />
 
       <template v-if="displayWord">
@@ -440,7 +443,7 @@ onUnmounted(() => {
         <span v-if="phonetic" class="font-mono text-[11.5px] text-muted-foreground shrink-0">
           /{{ phonetic }}/
         </span>
-        <span class="min-w-0 flex-1 truncate text-[12.5px] text-white/78">
+        <span class="min-w-0 flex-1 truncate text-[12.5px] text-contrast/78">
           {{ shortMeaning }}
         </span>
       </template>
@@ -457,7 +460,7 @@ onUnmounted(() => {
       <div v-if="totalCount > 0" class="flex items-center gap-1.5 shrink-0">
         <Star v-if="fav" class="h-3.5 w-3.5 fill-primary text-primary shrink-0" />
         <span
-          class="rounded-full bg-white/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-white/60"
+          class="rounded-full bg-contrast/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-contrast/60"
         >
           {{ learnedCount }}/{{ totalCount }}
         </span>

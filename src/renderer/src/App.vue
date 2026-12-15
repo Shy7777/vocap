@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useLexisApp } from './composables/useLexisApp'
 import { buildRecentCalendar } from './utils/date'
 import CapsuleBar from './components/CapsuleBar.vue'
@@ -16,6 +16,17 @@ import AiLookupDrawer from './components/AiLookupDrawer.vue'
 import ToastHost from './components/ToastHost.vue'
 
 const app = useLexisApp()
+
+// Apply before the first populated render, including menus portalled to document.body.
+watch(
+  () => app.state.value?.settings.skin,
+  (skin) => {
+    const root = document.documentElement
+    root.dataset.skin = skin ?? 'default'
+    root.classList.toggle('dark', skin !== 'dingtalk')
+  },
+  { immediate: true }
+)
 
 const signedInToday = computed(() => {
   if (app.lastSignIn.value?.ok) return true
@@ -59,6 +70,7 @@ function onAppContextMenu(ev: MouseEvent): void {
   >
     <CapsuleBar
       v-if="app.collapsed.value"
+      :skin="app.state.value.settings.skin"
       :word="app.currentWord.value"
       :logged-in="!!app.state.value.session"
       :data-source="app.state.value.settings.dataSource"
@@ -74,6 +86,7 @@ function onAppContextMenu(ev: MouseEvent): void {
     <template v-else>
       <LearningCard
         v-show="app.activeDrawer.value === 'none'"
+        :skin="app.state.value.settings.skin"
         :word="app.currentWord.value"
         :detail="app.currentDetail.value"
         :logged-in="!!app.state.value.session"

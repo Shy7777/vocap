@@ -10,7 +10,7 @@ const props = defineProps<{
 <template>
   <div
     :class="
-      cn('rounded-xl border border-white/[0.08] bg-white/[0.04] text-card-foreground', props.class)
+      cn('lexis-panel rounded-xl border border-line bg-surface text-card-foreground', props.class)
     "
   >
     <slot />

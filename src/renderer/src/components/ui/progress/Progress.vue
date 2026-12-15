@@ -19,10 +19,12 @@ const pct = computed(() => Math.max(0, Math.min(100, props.modelValue ?? 0)))
 <template>
   <ProgressRoot
     v-bind="delegatedProps"
-    :class="cn('relative h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]', props.class)"
+    :class="
+      cn('relative h-1.5 w-full overflow-hidden rounded-full bg-contrast/[0.08]', props.class)
+    "
   >
     <ProgressIndicator
-      class="h-full w-full flex-1 rounded-full bg-gradient-to-r from-[#ff9f2e] to-[#ffbe5c] transition-all duration-300"
+      class="h-full w-full flex-1 rounded-full bg-gradient-to-r from-primary to-progress-end transition-all duration-300"
       :style="`transform: translateX(-${100 - pct}%);`"
     />
   </ProgressRoot>

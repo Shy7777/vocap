@@ -38,7 +38,7 @@
 - AI 增强层（BYOK）：`aiGetStatus`, `aiSetApiKey`, `aiTestConnection`, `aiClearCache`, `aiAbort`, `aiGetWordNote`, `aiGenerateWordNote`, `aiReviewSentence`, `aiSaveWordSentence`, `aiDeleteWordSentence`, `aiListStories`, `aiDeleteStory`, `aiGenerateStory`, `aiContextLookup`, `aiListNotebook`, `aiAddNotebook`, `aiRemoveNotebook`, `aiGetCoachReport`, `aiGenerateCoachReport`
 - 自定义 TTS 与 Edge-TTS：`ttsGetStatus`, `ttsSetApiKey`, `ttsClearCache`, `ttsSynthesize`, `ttsPrefetch`
 - 双底座与本地 SQLite 词库：`switchDataSource`, `localPickImportFile`, `localPreviewImport`, `localImportWordbook`, `localListWordbooks`, `localSwitchWordbook`, `localDeleteWordbook`, `localExportWordbook`, `localExportBackup`
-- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onAiStream`, `onOpenAiLookup`
+- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onSelectSkin`, `onAiStream`, `onOpenAiLookup`
 
 ## 4. AI 本地增强层隔离设计
 
@@ -59,3 +59,11 @@
   - `src/main/providers/cloud/`：收口全部云端同步与解码模块（`sync.ts`、`bookLoader.ts`、`assets.ts`），与本地底座零耦合。
   - `src/main/providers/local/`：纯本地离线底座（`localDb.ts` 基于 `node:sqlite` + WAL、`importer.ts` 多格式解析器、`localProvider.ts`），独立落盘在 `userData/local/vocap.db`。
 - **数据隔离与跨底座复用**：云端与本地的词书、学习进度与每日统计完全隔离存储；AI 精讲（`userData/ai/`）与 TTS 音频缓存（`userData/cache/tts/`）天然跨底座共享。
+
+## 7. 本地皮肤
+
+`src/shared/skins.ts` 定义皮肤选项。设置页和原生菜单共用 `saveSettings`，只更新本机 `settings.json` 的 `skin` 字段。缺失或未知值按 `default` 处理。菜单通过 `onSelectSkin` 通知渲染层，避免重新初始化学习队列。
+
+渲染层将 `data-skin` 设在文档根节点，让挂载到 `body` 的下拉菜单同步换肤。钉钉皮肤使用 `assets/dingtalk.css` 和浅色原生菜单，切回默认时恢复系统菜单配色。
+
+在有图形桌面的环境中运行 `pnpm test:skins`，可用临时用户目录验证旧配置、切换、重启及恢复默认。

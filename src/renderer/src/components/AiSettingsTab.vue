@@ -359,7 +359,7 @@ async function clearAiCache(): Promise<void> {
     </Card>
 
     <!-- Behavior & Shortcut -->
-    <Card class="divide-y divide-white/[0.06] overflow-hidden">
+    <Card class="divide-y divide-line-soft overflow-hidden">
       <div class="flex items-center justify-between px-3 py-2.5">
         <div class="pr-2">
           <div class="text-xs font-medium text-foreground">切到「AI 精讲」自动生成</div>

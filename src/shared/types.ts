@@ -1,3 +1,5 @@
+import type { Skin } from './skins'
+
 export interface WordSense {
   p: string
   i: string
@@ -380,6 +382,7 @@ export interface ImportWordbookResult {
 
 export interface Settings {
   settingsVersion?: number
+  skin: Skin
   dataSource: DataSourceMode
   passThrough: boolean
   hoverExpand: boolean
@@ -775,6 +778,7 @@ export interface LexisApi {
   onPause: (fn: (paused: boolean) => void) => () => void
   onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) => () => void
   onOpenSettings: (fn: () => void) => () => void
+  onSelectSkin: (fn: (skin: Skin) => void) => () => void
   onAiStream: (fn: (ev: AiStreamEvent) => void) => () => void
   onOpenAiLookup: (fn: (text: string) => void) => () => void
 }

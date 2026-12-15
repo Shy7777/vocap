@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { Skin } from '@shared/skins'
 import {
   BarChart3,
   BookOpen,
@@ -38,6 +39,7 @@ import WordDetailTabs from './WordDetailTabs.vue'
 import QuizPanel from './QuizPanel.vue'
 
 const props = defineProps<{
+  skin: Skin
   word: WordItem | null
   detail: WordDetail | null
   loggedIn: boolean
@@ -94,6 +96,8 @@ const emit = defineEmits<{
   addExtraDaily: []
 }>()
 
+const showRail = computed(() => props.skin === 'dingtalk')
+
 const syllableText = computed(() => {
   if (!props.word) return ''
   const s = splitSyllables(props.word.w)
@@ -149,15 +153,24 @@ const isMac = computed(
 const kb = computed(() => normalizeKeybindings(props.keybindings))
 const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true): string =>
   formatKeyLabel(kb.value[action], isMac.value, compact)
+const stackMarkHints = computed(() =>
+  (['known', 'familiar', 'fuzzy', 'unknown', 'next'] as const).some(
+    (action) => keyHint(action).length > 2
+  )
+)
 </script>
 
 <template>
   <div class="lexis-card-surface fixed inset-0 flex flex-col overflow-hidden rounded-[22px]">
     <!-- Header (draggable empty area) -->
-    <div class="px-4 pt-3.5 pb-2 cursor-grab active:cursor-grabbing" @mousedown="onHeaderMouseDown">
+    <div
+      class="lexis-learning-header px-4 pt-3.5 pb-2 cursor-grab active:cursor-grabbing"
+      @mousedown="onHeaderMouseDown"
+    >
       <!-- Micro utility bar -->
-      <div class="mb-2 flex items-center justify-between gap-1.5">
+      <div class="lexis-learning-toolbar mb-2 flex items-center justify-between gap-1.5">
         <div class="flex min-w-0 items-center gap-1.5">
+          <span v-if="showRail" class="mr-2 text-[13px] font-semibold text-primary">Vocap</span>
           <button
             type="button"
             class="cursor-pointer rounded-full focus:outline-none"
@@ -180,7 +193,7 @@ const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true)
             :class="
               queueScope === 'daily' && dailyCompleted
                 ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:border-emerald-400/60'
-                : 'border-white/10 bg-white/[0.04] text-muted-foreground hover:border-white/20 hover:text-foreground'
+                : 'border-contrast/10 bg-surface text-muted-foreground hover:border-contrast/20 hover:text-foreground'
             "
             title="点击切换学习队列（今日计划 / 收藏 / 全部）"
             @click="cycleScope"
@@ -190,57 +203,66 @@ const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true)
         </div>
 
         <div class="flex items-center gap-0 shrink-0">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-act="my-content"
-            title="我的内容（随身听 / 听写 / 在学词书）"
-            @click="emit('openMyContent')"
-          >
-            <Library class="h-3.5 w-3.5 text-primary" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-act="walkman"
-            title="随身听"
-            @click="emit('openWalkman')"
-          >
-            <Headphones class="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-act="fav"
-            :class="fav ? 'text-primary hover:text-primary' : ''"
-            title="收藏单词 (S)"
-            @click="emit('toggleFav')"
-          >
-            <Star class="h-3.5 w-3.5" :class="fav ? 'fill-primary' : ''" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-act="dashboard"
-            class="relative"
-            title="我的学习与签到日历"
-            @click="emit('openDashboard')"
-          >
-            <BarChart3 class="h-3.5 w-3.5" />
-            <span
-              v-if="!signedInToday"
-              class="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary"
-            />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            data-act="settings"
-            title="设置与同步"
-            @click="emit('openSettings')"
-          >
-            <SettingsIcon class="h-3.5 w-3.5" />
-          </Button>
+          <div class="lexis-learning-actions contents" role="group" aria-label="学习工具">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-act="my-content"
+              title="我的内容（随身听 / 听写 / 在学词书）"
+              @click="emit('openMyContent')"
+            >
+              <Library class="h-3.5 w-3.5 text-primary" />
+              <span v-if="showRail">内容</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-act="walkman"
+              title="随身听"
+              @click="emit('openWalkman')"
+            >
+              <Headphones class="h-3.5 w-3.5" />
+              <span v-if="showRail">随身听</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-act="fav"
+              :aria-pressed="fav"
+              :disabled="showRail && !word"
+              :class="fav ? 'text-primary hover:text-primary' : ''"
+              title="收藏单词 (S)"
+              @click="emit('toggleFav')"
+            >
+              <Star class="h-3.5 w-3.5" :class="fav ? 'fill-primary' : ''" />
+              <span v-if="showRail">{{ fav ? '已收藏' : '收藏' }}</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-act="dashboard"
+              class="relative"
+              title="我的学习与签到日历"
+              @click="emit('openDashboard')"
+            >
+              <BarChart3 class="h-3.5 w-3.5" />
+              <span v-if="showRail">统计</span>
+              <span
+                v-if="!signedInToday"
+                class="lexis-unread absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary"
+              />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              data-act="settings"
+              title="设置与同步"
+              @click="emit('openSettings')"
+            >
+              <SettingsIcon class="h-3.5 w-3.5" />
+              <span v-if="showRail">设置</span>
+            </Button>
+          </div>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -278,14 +300,16 @@ const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true)
                 ? 'border-primary/60 bg-primary/20 text-primary'
                 : item.isPrimary
                   ? 'border-primary/25 bg-primary/[0.08] text-foreground/90 hover:border-primary/45'
-                  : 'border-white/[0.08] bg-white/[0.04] text-muted-foreground hover:border-white/20 hover:text-foreground'
+                  : 'border-line bg-surface text-muted-foreground hover:border-contrast/20 hover:text-foreground'
             "
             :title="`播放${item.label}音 (${item.kind})`"
             @click="emit('playWord', item.kind)"
           >
             <span
               class="rounded px-1 text-[9.5px] font-medium"
-              :class="item.isPrimary ? 'bg-primary/20 text-primary' : 'bg-white/10 text-white/70'"
+              :class="
+                item.isPrimary ? 'bg-primary/20 text-primary' : 'bg-contrast/10 text-contrast/70'
+              "
             >
               {{ item.label }}
             </span>
@@ -437,8 +461,11 @@ const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true)
     </div>
 
     <!-- Footer Mark Bar -->
-    <div v-if="word" class="border-t border-white/[0.08] bg-black/20 px-3.5 py-2.5">
-      <div class="grid grid-cols-5 gap-1.5">
+    <div v-if="word" class="border-t border-line bg-footer px-3.5 py-2.5">
+      <div
+        class="grid grid-cols-5 gap-1.5"
+        :class="{ 'lexis-long-hints': showRail && stackMarkHints }"
+      >
         <Button
           variant="outline"
           size="sm"

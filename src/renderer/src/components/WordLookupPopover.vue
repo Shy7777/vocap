@@ -19,7 +19,7 @@ const emit = defineEmits<{
   <Card
     v-if="lookedUp"
     data-panel="word-lookup-popover"
-    class="sticky bottom-0 z-10 border-primary/35 bg-[#151720]/96 p-3 shadow-xl backdrop-blur-md"
+    class="lexis-popover sticky bottom-0 z-10 border-primary/35 bg-[#151720]/96 p-3 shadow-xl backdrop-blur-md"
   >
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0 flex-1">
@@ -42,7 +42,7 @@ const emit = defineEmits<{
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
+            class="inline-flex items-center gap-1 rounded-md border border-contrast/12 bg-contrast/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
             @click="emit('speak', lookedUp.query, `tap-us:${lookedUp.query}`, lookedUp.lemma, 'US')"
           >
             <span>美</span>
