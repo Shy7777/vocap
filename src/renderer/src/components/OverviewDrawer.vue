@@ -1,19 +1,44 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { AlertCircle, BarChart3, ChevronLeft, Clock, LogIn, RefreshCw, X } from '@lucide/vue'
+import {
+  AlertCircle,
+  BarChart3,
+  ChevronLeft,
+  Clock,
+  Headphones,
+  LogIn,
+  PenTool,
+  RefreshCw,
+  Sparkles,
+  Square,
+  X
+} from '@lucide/vue'
 import type {
+  AiCoachReport,
+  BookMeta,
   OverviewData,
   OverviewDurationDay,
   OverviewLearnDay,
-  SessionPublic
+  ProgressState,
+  SessionPublic,
+  WordItem
 } from '@shared/types'
 import type { ToastTone } from '@renderer/composables/useLexisApp'
 import { Button } from '@renderer/components/ui/button'
 import { Card } from '@renderer/components/ui/card'
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
+import { useAiStream } from '@renderer/composables/useAiStream'
+import AiMarkdownView from './AiMarkdownView.vue'
 
 const props = defineProps<{
   session: SessionPublic | null
+  book?: BookMeta
+  words?: WordItem[]
+  progress?: ProgressState
+  dailyGoal?: number
+  learnedCount?: number
+  favCount?: number
+  aiEnabled?: boolean
   showBack?: boolean
 }>()
 
@@ -21,10 +46,84 @@ const emit = defineEmits<{
   back: []
   close: []
   openSettings: []
+  openAiSettings: []
+  openWalkmanIds: [wordIds: number[], title: string]
+  openDictationIds: [wordIds: number[], title: string]
   toast: [message: string, tone?: ToastTone]
 }>()
 
 const { onHeaderMouseDown } = useWindowDrag()
+const coachStream = useAiStream('coach')
+const coachReport = ref<AiCoachReport | null>(null)
+
+const weakWordItems = computed(() => {
+  const marks = props.progress?.marks || {}
+  return (props.words || [])
+    .filter((w) => {
+      const m = marks[String(w.id)]
+      return m === 'fuzzy' || m === 'unknown'
+    })
+    .slice(0, 25)
+    .map((w) => ({
+      id: w.id,
+      w: w.w,
+      meaning: w.senses?.[0]?.i || '',
+      mark: marks[String(w.id)] || 'fuzzy'
+    }))
+})
+
+const coachDisplayText = computed(() => {
+  if (coachStream.streaming.value || coachStream.text.value) return coachStream.text.value
+  return coachReport.value?.raw || ''
+})
+
+async function generateCoachReport(): Promise<void> {
+  const reqId = coachStream.begin('coach')
+  try {
+    const plainOverview = data.value
+      ? (JSON.parse(JSON.stringify(data.value)) as OverviewData)
+      : null
+    const plainWeak = weakWordItems.value.map((x) => ({
+      id: x.id,
+      w: x.w,
+      meaning: x.meaning,
+      mark: x.mark
+    }))
+    const res = await window.api.aiGenerateCoachReport({
+      requestId: reqId,
+      overview: plainOverview,
+      bookName: props.book?.name || '',
+      learnedCount: props.learnedCount ?? 0,
+      totalCount: props.words?.length ?? 0,
+      dailyGoal: props.dailyGoal ?? 10,
+      weakWords: plainWeak,
+      favCount: props.favCount ?? 0
+    })
+    if (res.ok && res.report) {
+      coachReport.value = res.report
+      coachStream.text.value = res.report.raw
+      coachStream.finish()
+    } else if (res.error && res.error !== '已取消') {
+      coachStream.finish(res.error)
+    } else {
+      coachStream.finish()
+    }
+  } catch (err) {
+    coachStream.finish(err instanceof Error ? err.message : String(err))
+  }
+}
+
+function drillWeakInWalkman(): void {
+  const ids = weakWordItems.value.map((x) => x.id)
+  if (!ids.length) return
+  emit('openWalkmanIds', ids, `顽固词特训 (${ids.length} 词)`)
+}
+
+function drillWeakInDictation(): void {
+  const ids = weakWordItems.value.map((x) => x.id)
+  if (!ids.length) return
+  emit('openDictationIds', ids, `顽固词听写 (${ids.length} 词)`)
+}
 
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -292,9 +391,12 @@ watch(
   }
 )
 
-onMounted(() => {
+onMounted(async () => {
   if (props.session?.uid) {
     void fetchOverview(false)
+  }
+  if (props.aiEnabled) {
+    coachReport.value = await window.api.aiGetCoachReport()
   }
 })
 
@@ -855,6 +957,91 @@ function handleBack(): void {
           </Card>
         </section>
       </template>
+
+      <!-- AI Study Coach & Weak Words Drill (BYOK Local Layer) -->
+      <section v-if="aiEnabled" class="space-y-2 pt-1" data-panel="ai-coach">
+        <div class="flex items-center justify-between px-0.5">
+          <div class="flex items-center gap-1.5">
+            <Sparkles class="h-3.5 w-3.5 text-primary" />
+            <h3 class="text-[13px] font-semibold text-foreground">AI 学习复盘</h3>
+          </div>
+          <Button
+            v-if="coachStream.streaming.value"
+            variant="outline"
+            size="xs"
+            class="h-6 px-2 text-[10.5px]"
+            @click="coachStream.cancel()"
+          >
+            <Square class="h-2.5 w-2.5 fill-current" />
+            停止
+          </Button>
+          <Button
+            v-else
+            variant="soft"
+            size="xs"
+            class="h-6 px-2 text-[10.5px]"
+            data-act="ai-generate-coach"
+            @click="generateCoachReport"
+          >
+            <Sparkles class="h-3 w-3" />
+            {{ coachDisplayText ? '重新复盘' : '生成本周复盘' }}
+          </Button>
+        </div>
+
+        <Card class="space-y-2.5 p-3">
+          <div
+            v-if="coachStream.error.value"
+            class="flex items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-300"
+          >
+            <span class="min-w-0 flex-1 break-words">{{ coachStream.error.value }}</span>
+            <Button
+              variant="ghost"
+              size="xs"
+              class="h-6 shrink-0 text-rose-200"
+              @click="emit('openAiSettings')"
+            >
+              检查配置
+            </Button>
+          </div>
+
+          <AiMarkdownView
+            v-if="coachDisplayText || coachStream.streaming.value"
+            :text="coachDisplayText"
+            :streaming="coachStream.streaming.value"
+            compact
+          />
+          <p v-else class="text-xs leading-relaxed text-muted-foreground">
+            结合脱敏后的周/月学习轨迹与本机「模糊/不认识」标记（当前共
+            {{ weakWordItems.length }} 个顽固词），生成节奏诊断与薄弱词突破建议。
+          </p>
+
+          <div
+            v-if="weakWordItems.length"
+            class="grid grid-cols-2 gap-2 border-t border-line-soft pt-2.5"
+          >
+            <Button
+              variant="soft"
+              size="xs"
+              class="h-7 text-[11px]"
+              data-act="coach-drill-walkman"
+              @click="drillWeakInWalkman"
+            >
+              <Headphones class="h-3 w-3" />
+              顽固词随身听 ({{ weakWordItems.length }})
+            </Button>
+            <Button
+              variant="outline"
+              size="xs"
+              class="h-7 text-[11px]"
+              data-act="coach-drill-dictation"
+              @click="drillWeakInDictation"
+            >
+              <PenTool class="h-3 w-3 text-sky-400" />
+              顽固词听写
+            </Button>
+          </div>
+        </Card>
+      </section>
     </div>
   </div>
 </template>

@@ -22,6 +22,7 @@
 - `cache/details/<id>.json`：词条详情缓存（释义、例句、词组、易混词）。
 - `cache/audio/<id>.<us|uk>.mp3`：词条美式/英式单词发音缓存。
 - `cache/dict-lookup.json`：例句点词查词结果缓存。
+- `cache/tts/<sha1>.<mp3|wav|ogg|aac>`：自定义 TTS 与 Edge-TTS 音频持久化缓存（150 MB LRU 上限，自动清理最旧条目）。
 
 后台预取采用低并发（上限 3 并发 + 请求间隔）策略，仅在学习当前队列、展开词书分组或切词时按需拉取。
 
@@ -31,12 +32,26 @@
 
 - 状态与词书：`getState`, `getWordbooks`, `switchWordbook`, `prefetchWords`
 - 词条与音频：`getDetail`, `lookupWord`, `getAudio`, `getAlphabet`, `fetchRemoteAudio`, `synthesizeTts`
-- 窗口控制：`setCollapsed`, `wantMouse`, `settingsOpen`, `walkmanState`, `setDragging`, `fitCapsuleWidth`, `getBounds`, `moveWindow`, `resize`, `resetPosition`, `toggleBoss`, `openExternal`
+- 窗口控制：`setCollapsed`, `wantMouse`, `settingsOpen`, `walkmanState`, `setDragging`, `fitCapsuleWidth`, `getBounds`, `moveWindow`, `resize`, `resetPosition`, `toggleBoss`, `quitApp`, `showContextMenu`, `openExternal`
 - 学习与设置：`mark`, `fav`, `saveSettings`, `savePreferences`
 - 同步与统计：`loginSend`, `loginVerify`, `logout`, `syncPull`, `reportDuration`, `getDashboard`, `getOverview`, `exportOverview`, `signIn`, `updateDailyLearn`, `finishDailyPlan`
-- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onSelectSkin`
+- AI 增强层（BYOK）：`aiGetStatus`, `aiSetApiKey`, `aiTestConnection`, `aiClearCache`, `aiAbort`, `aiGetWordNote`, `aiGenerateWordNote`, `aiReviewSentence`, `aiSaveWordSentence`, `aiDeleteWordSentence`, `aiListStories`, `aiDeleteStory`, `aiGenerateStory`, `aiContextLookup`, `aiListNotebook`, `aiAddNotebook`, `aiRemoveNotebook`, `aiGetCoachReport`, `aiGenerateCoachReport`
+- 自定义 TTS 与 Edge-TTS：`ttsGetStatus`, `ttsSetApiKey`, `ttsClearCache`, `ttsSynthesize`, `ttsPrefetch`
+- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onSelectSkin`, `onAiStream`, `onOpenAiLookup`
 
-## 4. 本地皮肤
+## 4. AI 本地增强层隔离设计
+
+- **独立模块**：`src/main/aiClient.ts`（零依赖原生 `fetch` + SSE + `AbortController`）、`src/main/aiStore.ts`、`src/main/aiPrompts.ts`、`src/main/aiIpc.ts`。
+- **密钥隔离**：API Key 仅通过 `safeStorage` 加密存放在 `ai-secret.enc`（`0600`），不写入 `settings.json`，渲染进程只获取脱敏掩码。
+- **本地目录**：词条精讲、串词短文、AI 生词本与复盘缓存均存在 `userData/ai/`，与官方词书及云端同步队列完全隔离。
+
+## 5. 多引擎 TTS 服务 (`ttsService.ts` / `ttsIpc.ts`)
+
+- **驱动解耦**：主进程统一封装 `Edge-TTS`（`msedge-tts` WebSocket 直连）、`OpenAI-compatible`（`POST /audio/speech`）、`GPT-SoVITS`（`POST /tts`）与通用 `Custom HTTP Template` 四类驱动，支持二进制魔数格式探测（MP3/WAV/OGG/FLAC/AAC）与 JSON `audio_base64` / `audio_url` 提取。
+- **并发去重与自动兜底**：相同合成参数在飞行中自动复用同一 Promise；主 TTS 失败且开启 `fallbackEdge` 时自动降级至 `Edge-TTS`，渲染层在全部在线引擎不可用时回退本机 `speechSynthesis`。
+- **密钥隔离**：独立 TTS API Key 经 `safeStorage` 加密存放在 `tts-secret.enc`（`0600`），勾选「复用 AI Key」时由主进程直接从 `VocapAiStore` 读取，绝不经由渲染进程中转。
+
+## 6. 本地皮肤
 
 `src/shared/skins.ts` 定义皮肤选项。设置页和原生菜单共用 `saveSettings`，只更新本机 `settings.json` 的 `skin` 字段。缺失或未知值按 `default` 处理。菜单通过 `onSelectSkin` 通知渲染层，避免重新初始化学习队列。
 

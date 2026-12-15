@@ -51,6 +51,7 @@ const props = withDefaults(
     config: DictationConfig
     initialStep?: DictationInitialStep
     customWordIds?: number[]
+    externalWords?: WordItem[]
     customTitle?: string
     showBack?: boolean
     registerEscHandler: (fn: () => boolean) => () => void
@@ -58,6 +59,7 @@ const props = withDefaults(
   {
     initialStep: 'source',
     customWordIds: undefined,
+    externalWords: undefined,
     customTitle: undefined,
     showBack: false
   }
@@ -87,6 +89,7 @@ const todayYmd = (): string => {
 const wordById = computed(() => {
   const m = new Map<number, WordItem>()
   for (const w of props.words) m.set(w.id, w)
+  for (const w of props.externalWords || []) m.set(w.id, w)
   return m
 })
 
@@ -114,12 +117,18 @@ const reviewList = computed(() => {
 
 type Step = 'source' | 'units' | 'setup' | 'playing'
 
-const step = ref<Step>(props.customWordIds?.length ? 'setup' : props.initialStep)
-const prevStepBeforeSetup = ref<'source' | 'units' | 'external'>(
-  props.customWordIds?.length ? 'external' : props.initialStep === 'units' ? 'units' : 'source'
+const initialExternalIds = computed(() =>
+  props.externalWords?.length ? props.externalWords.map((w) => w.id) : props.customWordIds || []
 )
 
-const selectedIds = ref<number[]>(props.customWordIds ? [...props.customWordIds] : [])
+const step = ref<Step>(initialExternalIds.value.length ? 'setup' : props.initialStep)
+const prevStepBeforeSetup = ref<'source' | 'units' | 'external'>(
+  initialExternalIds.value.length ? 'external' : props.initialStep === 'units' ? 'units' : 'source'
+)
+
+const selectedIds = ref<number[]>(
+  initialExternalIds.value.length ? [...initialExternalIds.value] : []
+)
 const sessionTitle = ref<string>(props.customTitle || '听写')
 const shuffledIds = ref<number[]>([])
 const index = ref(0)

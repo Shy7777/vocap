@@ -21,9 +21,49 @@ interface CachedMetaEntry {
   senses: WordSense[]
 }
 
-const FREE_DICT_URL = 'https://api.dictionaryapi.dev/api/v2/entries/en/'
 const PREFETCH_CONCURRENCY = 3
 const PREFETCH_GAP_MS = 120
+
+export interface ZpkLookupEntry {
+  word_id: number
+  word: string
+  zpk: string
+}
+
+export type ZpkWordResolver = (words: string[]) => Promise<ZpkLookupEntry[]>
+
+function buildLookupCandidates(low: string): string[] {
+  const out: string[] = [low]
+  const push = (w: string): void => {
+    const c = w.trim().toLowerCase()
+    if (c && c.length >= 2 && !out.includes(c)) out.push(c)
+  }
+  if (low.endsWith('ies') && low.length > 4) push(`${low.slice(0, -3)}y`)
+  if (low.endsWith('ied') && low.length > 4) push(`${low.slice(0, -3)}y`)
+  if (low.endsWith('es') && low.length > 3) {
+    push(low.slice(0, -2))
+    push(low.slice(0, -1))
+  } else if (low.endsWith('s') && low.length > 3) {
+    push(low.slice(0, -1))
+  }
+  if (low.endsWith('ed') && low.length > 4) {
+    push(low.slice(0, -1))
+    const base = low.slice(0, -2)
+    push(base)
+    if (base.length >= 3 && base[base.length - 1] === base[base.length - 2]) {
+      push(base.slice(0, -1))
+    }
+  }
+  if (low.endsWith('ing') && low.length > 5) {
+    const base = low.slice(0, -3)
+    push(base)
+    push(`${base}e`)
+    if (base.length >= 3 && base[base.length - 1] === base[base.length - 2]) {
+      push(base.slice(0, -1))
+    }
+  }
+  return out.slice(0, 6)
+}
 
 export class VocapAssets {
   private cacheRoot: string
@@ -396,16 +436,21 @@ export class VocapAssets {
     return null
   }
 
-  async lookupWord(rawWord: string): Promise<DictLookupResult | null> {
+  async lookupWord(
+    rawWord: string,
+    resolveZpks?: ZpkWordResolver
+  ): Promise<DictLookupResult | null> {
     const q = String(rawWord || '')
       .trim()
       .replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '')
     if (!q) return null
     const low = q.toLowerCase()
+    const candidates = buildLookupCandidates(low)
 
-    // 1. Active wordbook exact match
-    const inBook = this.activeBook.words.find((w) => w.w.toLowerCase() === low)
-    if (inBook) {
+    // 1. Active wordbook exact or stem match
+    for (const cand of candidates) {
+      const inBook = this.activeBook.words.find((w) => w.w.toLowerCase() === cand)
+      if (!inBook) continue
       if (!inBook.senses?.length) {
         await this.getDetail(inBook.id)
       }
@@ -413,6 +458,7 @@ export class VocapAssets {
         return {
           query: q,
           word: inBook.w,
+          lemma: cand !== low ? inBook.w.toLowerCase() : undefined,
           us: inBook.us,
           uk: inBook.uk,
           senses: inBook.senses
@@ -420,50 +466,83 @@ export class VocapAssets {
       }
     }
 
-    // 2. Local lookup cache
-    if (this.dictCache[low]) {
-      return { ...this.dictCache[low], query: q }
+    // 2. Local lookup cache (exact or stem)
+    for (const cand of candidates) {
+      const cached = this.dictCache[cand]
+      if (cached && cached.senses?.length) {
+        return {
+          ...cached,
+          query: q,
+          lemma: cached.word.toLowerCase() !== low ? cached.word.toLowerCase() : cached.lemma
+        }
+      }
     }
 
-    // 3. Free open English dictionary API (cached locally)
+    // 3. On-demand official ZPK lookup via GET bb/zpks/by-words + fetchAndDecodeZpk (cached locally)
+    if (!resolveZpks) return null
     try {
-      const res = await fetch(`${FREE_DICT_URL}${encodeURIComponent(low)}`, {
-        signal: AbortSignal.timeout(8000)
-      })
-      if (!res.ok) return null
-      const json = (await res.json()) as Array<{
-        word?: string
-        phonetic?: string
-        phonetics?: Array<{ text?: string }>
-        meanings?: Array<{ partOfSpeech?: string; definitions?: Array<{ definition?: string }> }>
-      }>
-      const first = Array.isArray(json) ? json[0] : null
-      if (!first) return null
-      const ipa = (first.phonetic || first.phonetics?.find((p) => p.text)?.text || '').replace(
-        /^\/|\/$/g,
-        ''
-      )
-      const senses: WordSense[] = []
-      for (const m of first.meanings || []) {
-        const def = m.definitions?.[0]?.definition?.trim()
-        if (def) {
-          senses.push({ p: m.partOfSpeech ? `${m.partOfSpeech}.` : '', i: def })
-        }
-        if (senses.length >= 2) break
+      const entries = await resolveZpks(candidates)
+      if (!entries.length) return null
+
+      // Prefer exact match; otherwise follow candidate stem priority order
+      const byLower = new Map<string, ZpkLookupEntry>()
+      for (const e of entries) {
+        byLower.set(e.word.toLowerCase(), e)
       }
+      let picked: ZpkLookupEntry | undefined
+      for (const cand of candidates) {
+        const hit = byLower.get(cand)
+        if (hit) {
+          picked = hit
+          break
+        }
+      }
+      if (!picked) picked = entries[0]
+
+      const decoded = await fetchAndDecodeZpk(picked.zpk, picked.word_id, [
+        picked.word,
+        picked.word.toLowerCase(),
+        q,
+        low
+      ])
+      if (!decoded) return null
+      if (picked.word_id > 0) {
+        if (decoded.audioUs?.length) {
+          fs.writeFileSync(path.join(this.audioDir, `${picked.word_id}.us.mp3`), decoded.audioUs)
+        }
+        if (decoded.audioUk?.length) {
+          fs.writeFileSync(path.join(this.audioDir, `${picked.word_id}.uk.mp3`), decoded.audioUk)
+        }
+      }
+
+      const senses = decoded.detail.senses || []
       if (!senses.length) return null
+
+      const pickedLower = picked.word.toLowerCase()
       const result: DictLookupResult = {
         query: q,
-        word: first.word || q,
-        us: ipa,
-        uk: ipa,
+        word: picked.word,
+        lemma: pickedLower !== low ? pickedLower : undefined,
+        us: decoded.detail.us || '',
+        uk: decoded.detail.uk || '',
         senses
       }
-      this.dictCache[low] = result
+      this.dictCache[pickedLower] = { ...result, query: picked.word, lemma: undefined }
+      if (pickedLower !== low) {
+        this.dictCache[low] = result
+      }
       this.writeJson(this.dictCachePath, this.dictCache)
       return result
-    } catch {
-      return null
+    } catch (err) {
+      return {
+        query: q,
+        word: q,
+        us: '',
+        uk: '',
+        senses: [],
+        error:
+          err instanceof Error ? `查词失败：${err.message.slice(0, 60)}` : '查词请求超时或网络异常'
+      }
     }
   }
 

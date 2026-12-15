@@ -23,8 +23,16 @@ async function switchSkin(from, to) {
   await waitFor(() => find('[data-act="settings"]'))
   find('[data-act="settings"]').click()
   await waitFor(() => find('[data-settings-tab="window"]'))
+  // A long settings tab must not leave the picker above the visible area.
+  find('[data-act="settings-tab-tts"]').click()
+  await waitFor(() => find('[data-panel="tts-settings"]'))
+  const scroll = find('.lexis-settings-tabs > .lexis-scroll')
+  scroll.scrollTop = scroll.scrollHeight
   find('[data-settings-tab="window"]').click()
   await waitFor(() => find('input[name="skin"]:checked')?.value === from)
+  if (find('.lexis-settings-tabs > .lexis-scroll').scrollTop !== 0) {
+    throw new Error('Skin picker scrolled out of view')
+  }
   find('input[name="skin"][value="' + to + '"]').click()
   await waitFor(
     () => root.dataset.skin === to && root.classList.contains('dark') === (to === 'default')

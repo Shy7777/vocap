@@ -11,14 +11,17 @@ import {
   Library,
   Plus,
   Settings as SettingsIcon,
+  Sparkles,
   Star,
   Volume2
 } from '@lucide/vue'
 import type {
   AccentType,
+  AiConfig,
   BookMeta,
   DetailTab,
   QueueScope,
+  StudyKeybindings,
   StudyMode,
   WordDetail,
   WordItem,
@@ -29,6 +32,7 @@ import { Button } from '@renderer/components/ui/button'
 import { Badge } from '@renderer/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger } from '@renderer/components/ui/tabs'
 import { splitSyllables } from '@renderer/utils/syllables'
+import { formatKeyLabel, normalizeKeybindings } from '@renderer/utils/keybindings'
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
 import WordDetailTabs from './WordDetailTabs.vue'
 import QuizPanel from './QuizPanel.vue'
@@ -57,6 +61,8 @@ const props = defineProps<{
   exRate: number
   showExampleImage: boolean
   playingKey: string | null
+  aiConfig?: AiConfig
+  keybindings?: StudyKeybindings
   queueIndex: number
   queueLength: number
   registerEscHandler?: (fn: () => boolean) => () => void
@@ -76,6 +82,8 @@ const emit = defineEmits<{
   openDashboard: []
   openWalkman: []
   openSettings: []
+  openAiSettings: []
+  openAiStory: []
   collapse: []
   playWord: [accent: AccentType]
   playUrl: [url: string, key: string, fallbackText?: string]
@@ -133,6 +141,19 @@ function cycleScope(): void {
 }
 
 const { onHeaderMouseDown } = useWindowDrag()
+
+const isMac = computed(
+  () => typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent)
+)
+
+const kb = computed(() => normalizeKeybindings(props.keybindings))
+const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true): string =>
+  formatKeyLabel(kb.value[action], isMac.value, compact)
+const stackMarkHints = computed(() =>
+  (['known', 'familiar', 'fuzzy', 'unknown', 'next'] as const).some(
+    (action) => keyHint(action).length > 2
+  )
+)
 </script>
 
 <template>
@@ -315,6 +336,17 @@ const { onHeaderMouseDown } = useWindowDrag()
           加量 {{ dailyGoal }}
         </Button>
         <Button
+          v-if="aiConfig?.enabled"
+          variant="soft"
+          size="xs"
+          class="h-6 px-1.5 text-[10.5px]"
+          data-act="banner-ai-story"
+          @click="emit('openAiStory')"
+        >
+          <Sparkles class="h-2.5 w-2.5" />
+          AI 串词
+        </Button>
+        <Button
           variant="soft"
           size="xs"
           class="h-6 px-1.5 text-[10.5px]"
@@ -352,11 +384,13 @@ const { onHeaderMouseDown } = useWindowDrag()
       :ex-rate="exRate"
       :show-example-image="showExampleImage"
       :playing-key="playingKey"
+      :ai-config="aiConfig"
       :register-esc-handler="registerEscHandler"
       @update:tab="(t) => emit('update:tab', t)"
       @reveal="emit('reveal')"
       @play-url="(url, key, fallbackText) => emit('playUrl', url, key, fallbackText)"
       @speak="(text, key, lemma, acc) => emit('speak', text, key, lemma, acc)"
+      @open-ai-settings="emit('openAiSettings')"
     />
     <div
       v-else
@@ -398,57 +432,75 @@ const { onHeaderMouseDown } = useWindowDrag()
 
     <!-- Footer Mark Bar -->
     <div v-if="word" class="border-t border-line bg-footer px-3.5 py-2.5">
-      <div class="grid grid-cols-5 gap-1.5">
+      <div
+        class="grid grid-cols-5 gap-1.5"
+        :class="{ 'lexis-long-hints': showRail && stackMarkHints }"
+      >
         <Button
           variant="outline"
           size="sm"
           data-mark="known"
-          class="h-8 border-emerald-500/20 bg-emerald-500/[0.08] text-emerald-300 hover:border-emerald-400/40 hover:bg-emerald-500/20"
-          title="熟 (+7天, 快捷键 1)"
+          class="h-8 gap-1 px-1 border-emerald-500/20 bg-emerald-500/[0.08] text-emerald-300 hover:border-emerald-400/40 hover:bg-emerald-500/20"
+          :title="`熟 (+7天${kb.known ? `, 快捷键 ${keyHint('known', false)}` : ''})`"
           @click="emit('mark', 'known')"
         >
-          熟
+          <span>熟</span>
+          <kbd v-if="keyHint('known')" class="font-mono text-[9.5px] opacity-60">{{
+            keyHint('known')
+          }}</kbd>
         </Button>
         <Button
           variant="outline"
           size="sm"
           data-mark="familiar"
-          class="h-8 border-sky-500/20 bg-sky-500/[0.08] text-sky-300 hover:border-sky-400/40 hover:bg-sky-500/20"
-          title="认识 (+1天, 快捷键 2)"
+          class="h-8 gap-1 px-1 border-sky-500/20 bg-sky-500/[0.08] text-sky-300 hover:border-sky-400/40 hover:bg-sky-500/20"
+          :title="`认识 (+1天${kb.familiar ? `, 快捷键 ${keyHint('familiar', false)}` : ''})`"
           @click="emit('mark', 'familiar')"
         >
-          认识
+          <span>认识</span>
+          <kbd v-if="keyHint('familiar')" class="font-mono text-[9.5px] opacity-60">{{
+            keyHint('familiar')
+          }}</kbd>
         </Button>
         <Button
           variant="outline"
           size="sm"
           data-mark="fuzzy"
-          class="h-8 border-amber-500/20 bg-amber-500/[0.08] text-amber-300 hover:border-amber-400/40 hover:bg-amber-500/20"
-          title="模糊 (队尾重练, 快捷键 3)"
+          class="h-8 gap-1 px-1 border-amber-500/20 bg-amber-500/[0.08] text-amber-300 hover:border-amber-400/40 hover:bg-amber-500/20"
+          :title="`模糊 (队尾重练${kb.fuzzy ? `, 快捷键 ${keyHint('fuzzy', false)}` : ''})`"
           @click="emit('mark', 'fuzzy')"
         >
-          模糊
+          <span>模糊</span>
+          <kbd v-if="keyHint('fuzzy')" class="font-mono text-[9.5px] opacity-60">{{
+            keyHint('fuzzy')
+          }}</kbd>
         </Button>
         <Button
           variant="outline"
           size="sm"
           data-mark="unknown"
-          class="h-8 border-rose-500/20 bg-rose-500/[0.08] text-rose-300 hover:border-rose-400/40 hover:bg-rose-500/20"
-          title="不认识 (队尾重练, 快捷键 4)"
+          class="h-8 gap-0.5 px-1 border-rose-500/20 bg-rose-500/[0.08] text-rose-300 hover:border-rose-400/40 hover:bg-rose-500/20"
+          :title="`不认识 (队尾重练${kb.unknown ? `, 快捷键 ${keyHint('unknown', false)}` : ''})`"
           @click="emit('mark', 'unknown')"
         >
-          不认识
+          <span>不认识</span>
+          <kbd v-if="keyHint('unknown')" class="font-mono text-[9px] opacity-60">{{
+            keyHint('unknown')
+          }}</kbd>
         </Button>
         <Button
           variant="soft"
           size="sm"
           data-mark="next"
-          class="h-8 gap-0.5 font-semibold"
-          title="下一词 (Enter / →)"
+          class="h-8 gap-0.5 px-1 font-semibold"
+          :title="`下一词 (${kb.next ? keyHint('next', false) : 'Enter / →'})`"
           @click="emit('next')"
         >
-          下一词
-          <ChevronRight class="h-3 w-3" />
+          <span>下一词</span>
+          <kbd v-if="keyHint('next')" class="font-mono text-[9.5px] opacity-65">{{
+            keyHint('next')
+          }}</kbd>
+          <ChevronRight v-else class="h-3 w-3" />
         </Button>
       </div>
     </div>

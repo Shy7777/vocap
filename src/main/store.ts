@@ -39,8 +39,64 @@ export const DEFAULT_DICTATION: Settings['dictation'] = {
   autoNext: true
 }
 
+export const DEFAULT_AI_CONFIG: Settings['ai'] = {
+  enabled: false,
+  provider: 'deepseek',
+  baseUrl: 'https://api.deepseek.com/v1',
+  model: 'deepseek-chat',
+  userContext: '',
+  autoGenerateWordTab: false,
+  lookupShortcut: 'CommandOrControl+Shift+E',
+  enableLookupShortcut: true
+}
+
+export const DEFAULT_TTS_CONFIG: Settings['tts'] = {
+  enabled: true,
+  preset: 'edge',
+  mode: 'edge',
+  baseUrl: 'https://api.302.ai/v1',
+  model: 'tts-1',
+  reuseAiKey: false,
+  voiceUs: 'alloy',
+  voiceUk: 'fable',
+  voiceZh: 'nova',
+  sovitsUrl: 'http://127.0.0.1:9880',
+  sovitsRefAudio: '',
+  sovitsPromptText: '',
+  sovitsPromptLang: 'en',
+  sovitsMediaType: 'wav',
+  customUrl: 'http://127.0.0.1:8002/tts',
+  customMethod: 'POST',
+  customHeaders: '{\n  "Content-Type": "application/json"\n}',
+  customBody: '{\n  "text": "{{text}}",\n  "spk_audio_prompt": "{{voice}}"\n}',
+  fallbackEdge: true,
+  edgeVoiceUs: 'en-US-AvaMultilingualNeural',
+  edgeVoiceUk: 'en-GB-SoniaNeural',
+  edgeVoiceZh: 'zh-CN-XiaoxiaoNeural',
+  useForAiContent: true,
+  useForPhrases: true,
+  overrideWordAudio: false,
+  useForWalkmanZh: false,
+  useForWalkmanSpell: false
+}
+
+export const DEFAULT_KEYBINDINGS: Settings['keybindings'] = {
+  preset: 'default',
+  known: '1',
+  familiar: '2',
+  fuzzy: '3',
+  unknown: '4',
+  pronounce: 'Space',
+  next: 'ArrowRight',
+  prev: 'ArrowLeft',
+  fav: 'S',
+  toggleExamples: '',
+  prevTab: '',
+  nextTab: ''
+}
+
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 5,
+  settingsVersion: 8,
   skin: 'default',
   passThrough: false,
   hoverExpand: false,
@@ -60,7 +116,10 @@ export const DEFAULT_SETTINGS: Settings = {
   autoPronounce: false,
   cloudWriteSync: true,
   walkman: { ...DEFAULT_WALKMAN },
-  dictation: { ...DEFAULT_DICTATION }
+  dictation: { ...DEFAULT_DICTATION },
+  ai: { ...DEFAULT_AI_CONFIG },
+  tts: { ...DEFAULT_TTS_CONFIG },
+  keybindings: { ...DEFAULT_KEYBINDINGS }
 }
 
 export const DEFAULT_PROGRESS: ProgressState = {
@@ -172,7 +231,10 @@ export class VocapStore {
       ...rawSettings,
       skin: resolveSkin(rawSettings.skin),
       walkman: { ...DEFAULT_WALKMAN, ...(rawSettings.walkman || {}) },
-      dictation: { ...DEFAULT_DICTATION, ...(rawSettings.dictation || {}) }
+      dictation: { ...DEFAULT_DICTATION, ...(rawSettings.dictation || {}) },
+      ai: { ...DEFAULT_AI_CONFIG, ...(rawSettings.ai || {}) },
+      tts: { ...DEFAULT_TTS_CONFIG, ...(rawSettings.tts || {}) },
+      keybindings: { ...DEFAULT_KEYBINDINGS, ...(rawSettings.keybindings || {}) }
     }
     const ver = Number(rawSettings.settingsVersion ?? 1)
     let migrated = false
@@ -196,8 +258,20 @@ export class VocapStore {
       }
       migrated = true
     }
+    if (ver < 6) {
+      this.settings.ai = { ...DEFAULT_AI_CONFIG, ...(rawSettings.ai || {}) }
+      migrated = true
+    }
+    if (ver < 7) {
+      this.settings.tts = { ...DEFAULT_TTS_CONFIG, ...(rawSettings.tts || {}) }
+      migrated = true
+    }
+    if (ver < 8) {
+      this.settings.keybindings = { ...DEFAULT_KEYBINDINGS, ...(rawSettings.keybindings || {}) }
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 5
+      this.settings.settingsVersion = 8
       this.saveSettings()
     }
 

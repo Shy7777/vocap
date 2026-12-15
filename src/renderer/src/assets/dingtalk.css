@@ -62,6 +62,7 @@
   --color-rose-300: #b22242;
   --color-rose-400: #c3264b;
   --color-red-400: #bd2335;
+  --color-violet-300: #5742a7;
   --color-violet-400: #6850c7;
   --chart-learn: var(--primary);
   --chart-review: #7b61ff;
@@ -171,9 +172,21 @@
       margin-left: 8px;
     }
     [data-mark] {
-      padding-inline: 4px;
-      gap: 1px;
+      height: 36px;
+      padding: 4px 2px;
+      flex-wrap: wrap;
+      align-content: center;
+      gap: 0 4px;
+      line-height: 14px;
       border-radius: 8px;
+      kbd {
+        line-height: 12px;
+        opacity: 0.8;
+      }
+    }
+    .lexis-long-hints [data-mark]:has(kbd) {
+      flex-direction: column;
+      flex-wrap: nowrap;
     }
   }
 
@@ -252,7 +265,7 @@
     }
   }
 
-  .lexis-scroll::-webkit-scrollbar-thumb {
+  *::-webkit-scrollbar-thumb {
     background: var(--dt-search-hover);
     &:hover {
       background: #bec2ca;
@@ -359,6 +372,7 @@
   }
 
   input:not([type='radio']),
+  textarea,
   [role='combobox'] {
     background: var(--background);
     border-color: var(--input);

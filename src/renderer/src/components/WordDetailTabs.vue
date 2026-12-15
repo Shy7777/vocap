@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Eye, Film, Sparkles, Square, Volume2, X } from '@lucide/vue'
+import { Eye, Film, Sparkles, Square, Volume2 } from '@lucide/vue'
 import type {
   AccentType,
+  AiConfig,
   DetailTab,
   DictLookupResult,
   StudyMode,
@@ -14,6 +15,8 @@ import { Badge } from '@renderer/components/ui/badge'
 import { Button } from '@renderer/components/ui/button'
 import { Card } from '@renderer/components/ui/card'
 import { highlightSegments, parseRootHighlight, tokenizeSentence } from '@renderer/utils/syllables'
+import AiWordLabTab from './AiWordLabTab.vue'
+import WordLookupPopover from './WordLookupPopover.vue'
 
 const props = defineProps<{
   word: WordItem
@@ -25,6 +28,7 @@ const props = defineProps<{
   exRate: number
   showExampleImage: boolean
   playingKey: string | null
+  aiConfig?: AiConfig
   registerEscHandler?: (fn: () => boolean) => () => void
 }>()
 
@@ -33,13 +37,16 @@ const emit = defineEmits<{
   reveal: []
   playUrl: [url: string, key: string, fallbackText?: string]
   speak: [text: string, key: string, lemma?: string, accentOverride?: AccentType]
+  openAiSettings: []
 }>()
 
 const lookedUp = ref<DictLookupResult | null>(null)
+const lookupLoading = ref(false)
 const selectedToken = ref<string | null>(null)
 
 function closeLookup(): void {
   lookedUp.value = null
+  lookupLoading.value = false
   selectedToken.value = null
 }
 
@@ -71,16 +78,20 @@ watch(
 async function onClickExampleWord(raw: string): Promise<void> {
   const clean = raw.trim()
   if (!clean) return
-  selectedToken.value = clean.toLowerCase()
-  const hit = await window.api.lookupWord(clean)
-  lookedUp.value = hit || {
-    query: clean,
-    word: clean,
-    us: '',
-    uk: '',
-    senses: []
+  const low = clean.toLowerCase()
+  selectedToken.value = low
+  lookedUp.value = { query: clean, word: clean, us: '', uk: '', senses: [] }
+  lookupLoading.value = true
+  emit('speak', clean, `tap:${low}`)
+  try {
+    const hit = await window.api.lookupWord(clean)
+    if (selectedToken.value !== low) return
+    if (hit) {
+      lookedUp.value = hit
+    }
+  } finally {
+    if (selectedToken.value === low) lookupLoading.value = false
   }
-  emit('speak', clean, `tap:${clean.toLowerCase()}`, hit?.lemma)
 }
 
 const examples = computed(() => props.detail?.ex || [])
@@ -111,6 +122,7 @@ const tabItems = computed<Array<{ value: DetailTab; label: string }>>(() => {
   if (hasRootData.value) list.push({ value: 'root', label: '词根' })
   if (hasFamData.value) list.push({ value: 'fam', label: '派生' })
   list.push({ value: 'syn', label: hasSynData.value ? '近义' : '易混' })
+  if (props.aiConfig?.enabled) list.push({ value: 'ai', label: 'AI 精讲' })
   return list
 })
 
@@ -118,7 +130,8 @@ const tabGridClass = computed(() => {
   const len = tabItems.value.length
   if (len === 4) return 'grid-cols-4'
   if (len === 5) return 'grid-cols-5'
-  return 'grid-cols-6'
+  if (len === 6) return 'grid-cols-6'
+  return 'grid-cols-7'
 })
 
 watch(tabItems, (items) => {
@@ -276,75 +289,12 @@ function hasValidStill(img?: string): boolean {
           </p>
 
           <!-- Tap-to-lookup mini dictionary popover -->
-          <Card
-            v-if="lookedUp"
-            class="lexis-popover sticky bottom-0 z-10 border-primary/35 bg-[#151720]/96 p-3 shadow-xl backdrop-blur-md"
-          >
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-sm font-bold text-foreground">{{ lookedUp.query }}</span>
-                  <span
-                    v-if="lookedUp.lemma && lookedUp.lemma !== lookedUp.query.toLowerCase()"
-                    class="text-[10.5px] text-muted-foreground"
-                  >
-                    → {{ lookedUp.word }}
-                  </span>
-                  <button
-                    type="button"
-                    class="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/12 px-1.5 py-0.5 font-mono text-[10.5px] text-primary hover:bg-primary/20 cursor-pointer"
-                    @click="
-                      emit(
-                        'speak',
-                        lookedUp.query,
-                        `tap-uk:${lookedUp.query}`,
-                        lookedUp.lemma,
-                        'UK'
-                      )
-                    "
-                  >
-                    <span>英</span>
-                    <span v-if="lookedUp.uk || lookedUp.us"
-                      >/{{ lookedUp.uk || lookedUp.us }}/</span
-                    >
-                    <Volume2 class="h-2.5 w-2.5" />
-                  </button>
-                  <button
-                    type="button"
-                    class="inline-flex items-center gap-1 rounded-md border border-contrast/12 bg-contrast/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
-                    @click="
-                      emit(
-                        'speak',
-                        lookedUp.query,
-                        `tap-us:${lookedUp.query}`,
-                        lookedUp.lemma,
-                        'US'
-                      )
-                    "
-                  >
-                    <span>美</span>
-                    <Volume2 class="h-2.5 w-2.5 text-primary" />
-                  </button>
-                </div>
-                <div v-if="lookedUp.senses.length" class="mt-1.5 space-y-0.5">
-                  <div
-                    v-for="(s, idx) in lookedUp.senses.slice(0, 2)"
-                    :key="idx"
-                    class="text-xs leading-snug text-foreground/88"
-                  >
-                    <span v-if="s.p" class="mr-1 font-serif italic text-primary">{{ s.p }}</span>
-                    <span>{{ s.i }}</span>
-                  </div>
-                </div>
-                <p v-else class="mt-1 text-[11px] text-muted-foreground">
-                  已尝试播放发音（未查到该词简明释义）
-                </p>
-              </div>
-              <Button variant="ghost" size="icon-sm" class="h-6 w-6 shrink-0" @click="closeLookup">
-                <X class="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </Card>
+          <WordLookupPopover
+            :looked-up="lookedUp"
+            :loading="lookupLoading"
+            @close="closeLookup"
+            @speak="(text, key, lemma, acc) => emit('speak', text, key, lemma, acc)"
+          />
         </template>
 
         <template v-else-if="fallbackExample">
@@ -505,6 +455,19 @@ function hasValidStill(img?: string): boolean {
         </template>
         <div v-else class="py-8 text-center text-xs text-muted-foreground">暂无派生词记录</div>
       </div>
+
+      <!-- AI Deep Word Lab & Micro Sentence -->
+      <AiWordLabTab
+        v-else-if="tab === 'ai' && aiConfig?.enabled"
+        :word="word"
+        :detail="detail"
+        :ai-config="aiConfig"
+        :accent="accent"
+        :playing-key="playingKey"
+        :register-esc-handler="registerEscHandler"
+        @speak="(text, key, lemma, acc) => emit('speak', text, key, lemma, acc)"
+        @open-ai-settings="emit('openAiSettings')"
+      />
 
       <!-- Synonyms & Confusable -->
       <div v-else class="space-y-3">

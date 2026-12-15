@@ -14,8 +14,13 @@ import type {
   WordMark,
   WordMetaPatch
 } from '@shared/types'
-import { useAudio } from './useAudio'
+import { syncAudioTtsConfig, useAudio } from './useAudio'
 import { useWalkman } from './useWalkman'
+import {
+  eventToKeyToken,
+  matchActionForToken,
+  normalizeKeybindings
+} from '@renderer/utils/keybindings'
 
 export interface QuizOption {
   wordId: number
@@ -43,11 +48,14 @@ export type ActiveDrawer =
   | 'dashboard'
   | 'overview'
   | 'settings'
+  | 'ai-story'
+  | 'ai-lookup'
 export type ToastTone = 'default' | 'success' | 'warning' | 'error'
 
 export interface WalkmanLaunchOpts {
   initialSource?: 'today' | 'review' | 'learned' | 'preview' | 'favs' | 'custom'
   customWordIds?: number[]
+  externalWords?: WordItem[]
   customTitle?: string
   openSettings?: boolean
 }
@@ -55,7 +63,14 @@ export interface WalkmanLaunchOpts {
 export interface DictationLaunchOpts {
   initialStep?: 'source' | 'units' | 'setup'
   customWordIds?: number[]
+  externalWords?: WordItem[]
   customTitle?: string
+}
+
+export interface AiLookupLaunchOpts {
+  initialText?: string
+  initialTab?: 'lookup' | 'notebook'
+  seq?: number
 }
 
 export interface WordbookLaunchOpts {
@@ -78,6 +93,8 @@ export function useLexisApp() {
   const walkmanLaunch = ref<WalkmanLaunchOpts>({})
   const dictationLaunch = ref<DictationLaunchOpts>({})
   const wordbookLaunch = ref<WordbookLaunchOpts>({})
+  const aiLookupLaunch = ref<AiLookupLaunchOpts>({ initialTab: 'lookup', seq: 0 })
+  const settingsInitialTab = ref<'account' | 'window' | 'prefs' | 'ai' | 'tts'>('account')
   const escHandlers: Array<() => boolean> = []
   let settingsSaveGen = 0
 
@@ -139,6 +156,18 @@ export function useLexisApp() {
     const w = currentWord.value
     if (!w) return null
     return detailMap[w.id] ?? null
+  })
+
+  const availableDetailTabs = computed<DetailTab[]>(() => {
+    const w = currentWord.value
+    const list: DetailTab[] = ['senses', 'ex', 'phr']
+    if (w?.root && (w.root.hl || w.root.pre || w.root.root || w.root.suf || w.root.mem)) {
+      list.push('root')
+    }
+    if ((w?.fam?.length || 0) > 0) list.push('fam')
+    list.push('syn')
+    if (state.value?.settings.ai?.enabled) list.push('ai')
+    return list
   })
 
   const totalWordsCount = computed(() => state.value?.words.length || 0)
@@ -478,7 +507,7 @@ export function useLexisApp() {
   }
 
   async function toggleFavById(id: number): Promise<void> {
-    if (!state.value) return
+    if (!state.value || id <= 0) return
     const nextVal = !isFav(id)
     const on = await window.api.fav(id, nextVal)
     if (on) {
@@ -565,6 +594,31 @@ export function useLexisApp() {
     openDrawer('overview', pushHistory)
   }
 
+  function openSettingsTab(
+    initialTab: 'account' | 'window' | 'prefs' | 'ai' | 'tts' = 'account',
+    pushHistory = false
+  ): void {
+    settingsInitialTab.value = initialTab
+    openDrawer('settings', pushHistory)
+  }
+
+  function openAiStory(pushHistory = true): void {
+    openDrawer('ai-story', pushHistory)
+  }
+
+  function openAiLookup(
+    initialText = '',
+    initialTab: 'lookup' | 'notebook' = 'lookup',
+    pushHistory = false
+  ): void {
+    aiLookupLaunch.value = {
+      initialText,
+      initialTab,
+      seq: (aiLookupLaunch.value.seq || 0) + 1
+    }
+    openDrawer('ai-lookup', pushHistory)
+  }
+
   function goBackDrawer(): void {
     if (drawerStack.value.length > 0) {
       const prev = drawerStack.value[drawerStack.value.length - 1]
@@ -593,7 +647,12 @@ export function useLexisApp() {
       ...cur,
       ...partial,
       walkman: partial.walkman ? { ...cur.walkman, ...partial.walkman } : cur.walkman,
-      dictation: partial.dictation ? { ...cur.dictation, ...partial.dictation } : cur.dictation
+      dictation: partial.dictation ? { ...cur.dictation, ...partial.dictation } : cur.dictation,
+      ai: partial.ai ? { ...cur.ai, ...partial.ai } : cur.ai,
+      tts: partial.tts ? { ...cur.tts, ...partial.tts } : cur.tts,
+      keybindings: partial.keybindings
+        ? { ...cur.keybindings, ...partial.keybindings }
+        : cur.keybindings
     }
     state.value.settings = nextSettings
     const myGen = ++settingsSaveGen
@@ -601,7 +660,10 @@ export function useLexisApp() {
     const payload: Partial<Settings> = {
       ...partial,
       ...(partial.walkman ? { walkman: { ...nextSettings.walkman } } : {}),
-      ...(partial.dictation ? { dictation: { ...nextSettings.dictation } } : {})
+      ...(partial.dictation ? { dictation: { ...nextSettings.dictation } } : {}),
+      ...(partial.ai ? { ai: { ...nextSettings.ai } } : {}),
+      ...(partial.tts ? { tts: { ...nextSettings.tts } } : {}),
+      ...(partial.keybindings ? { keybindings: { ...nextSettings.keybindings } } : {})
     }
     const updated = await window.api.saveSettings(payload)
     // Only commit returned state if no newer local update has happened in the meantime
@@ -776,6 +838,15 @@ export function useLexisApp() {
     }
   }
 
+  // Keep audio engine synced with latest custom TTS settings
+  watch(
+    () => state.value?.settings.tts,
+    (tts) => {
+      syncAudioTtsConfig(tts)
+    },
+    { immediate: true, deep: true }
+  )
+
   // Keep main process informed when a drawer overlay is open so hover won't auto-collapse
   watch(activeDrawer, (drawer) => {
     window.api.settingsOpen(drawer !== 'none')
@@ -869,34 +940,88 @@ export function useLexisApp() {
     if (activeDrawer.value !== 'none') return
     const tag = (ev.target as HTMLElement | null)?.tagName
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+    if (ev.metaKey || ev.ctrlKey) return
 
     const w = currentWord.value
     if (!w) return
 
-    if (ev.code === 'Space') {
+    const token = eventToKeyToken(ev)
+    if (!token) return
+
+    // In 4-choice quiz mode, digits 1-4 always select options 1-4
+    if (mode.value === 'quiz' && !ev.altKey && ['1', '2', '3', '4'].includes(token)) {
       ev.preventDefault()
-      if (mode.value === 'recall' && !revealed.value) {
+      void pickQuizOption(Number(token) - 1)
+      return
+    }
+
+    const kb = normalizeKeybindings(state.value?.settings.keybindings)
+    const action = matchActionForToken(token, kb)
+
+    if (action === 'known' || action === 'familiar' || action === 'fuzzy' || action === 'unknown') {
+      ev.preventDefault()
+      void markWord(action)
+      return
+    }
+    if (action === 'pronounce') {
+      ev.preventDefault()
+      if (token === 'Space' && mode.value === 'recall' && !revealed.value) {
         revealed.value = true
       } else {
         void audio.playWord(w, state.value?.settings.accent || 'US')
       }
-    } else if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4') {
-      const n = Number(ev.key) - 1
-      if (mode.value === 'quiz') {
-        void pickQuizOption(n)
-      } else {
-        const marks: WordMark[] = ['known', 'familiar', 'fuzzy', 'unknown']
-        void markWord(marks[n])
-      }
-    } else if (ev.key === 'ArrowRight' || ev.key === 'Enter') {
+      return
+    }
+    if (action === 'next') {
       ev.preventDefault()
-      nextWord(false)
-    } else if (ev.key === 'ArrowLeft') {
+      if (mode.value === 'recall' && !revealed.value) {
+        revealed.value = true
+      } else {
+        nextWord(false)
+      }
+      return
+    }
+    if (action === 'prev') {
       ev.preventDefault()
       prevWord()
-    } else if (ev.key.toLowerCase() === 's') {
+      return
+    }
+    if (action === 'fav') {
+      ev.preventDefault()
       void toggleFav()
+      return
+    }
+    if (action === 'toggleExamples') {
+      ev.preventDefault()
+      if (mode.value === 'recall' && !revealed.value) {
+        revealed.value = true
+      }
+      tab.value = tab.value === 'ex' ? 'senses' : 'ex'
+      return
+    }
+    if (action === 'prevTab' || action === 'nextTab') {
+      ev.preventDefault()
+      if (mode.value === 'recall' && !revealed.value) {
+        revealed.value = true
+      }
+      const tabs = availableDetailTabs.value
+      const curIdx = Math.max(0, tabs.indexOf(tab.value))
+      const delta = action === 'nextTab' ? 1 : -1
+      tab.value = tabs[(curIdx + delta + tabs.length) % tabs.length]
+      return
+    }
+
+    // Ergonomic fallbacks when ArrowRight / Enter / ArrowLeft aren't rebound to another action
+    if (token === 'Enter' || token === 'ArrowRight') {
+      ev.preventDefault()
+      if (mode.value === 'recall' && !revealed.value) {
+        revealed.value = true
+      } else {
+        nextWord(false)
+      }
+    } else if (token === 'ArrowLeft') {
+      ev.preventDefault()
+      prevWord()
     }
   }
 
@@ -907,6 +1032,7 @@ export function useLexisApp() {
   let offWalkmanCmd: (() => void) | null = null
   let offOpenSettings: (() => void) | null = null
   let offSelectSkin: (() => void) | null = null
+  let offOpenAiLookup: (() => void) | null = null
 
   onMounted(async () => {
     offInit = window.api.onInit((st) => {
@@ -941,7 +1067,10 @@ export function useLexisApp() {
       else if (cmd === 'next') walkman.step(1)
     })
     offOpenSettings = window.api.onOpenSettings(() => {
-      openDrawer('settings')
+      openSettingsTab('account', false)
+    })
+    offOpenAiLookup = window.api.onOpenAiLookup((text) => {
+      openAiLookup(text, 'lookup', false)
     })
     offSelectSkin = window.api.onSelectSkin((skin) => {
       if (state.value?.settings.skin !== skin) void saveSettings({ skin })
@@ -995,6 +1124,7 @@ export function useLexisApp() {
     offWalkmanCmd?.()
     offOpenSettings?.()
     offSelectSkin?.()
+    offOpenAiLookup?.()
     window.removeEventListener('keydown', handleKeydown)
     if (rotateTimer) clearInterval(rotateTimer)
     if (durationTimer) clearInterval(durationTimer)
@@ -1015,6 +1145,8 @@ export function useLexisApp() {
     walkmanLaunch,
     dictationLaunch,
     wordbookLaunch,
+    aiLookupLaunch,
+    settingsInitialTab,
     queue,
     idx,
     revealed,
@@ -1054,6 +1186,9 @@ export function useLexisApp() {
     openDictation,
     openWordbook,
     openOverview,
+    openSettingsTab,
+    openAiStory,
+    openAiLookup,
     goBackDrawer,
     closeDrawer,
     nextWord,

@@ -13,16 +13,21 @@ import {
   Settings as SettingsIcon,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   UserCheck,
+  Volume2,
   X
 } from '@lucide/vue'
 import type {
   AccentType,
+  AiConfig,
   CacheStats,
   SessionPublic,
   Settings,
+  StudyKeybindings,
   StudyPlan,
-  StudyPreferences
+  StudyPreferences,
+  TtsConfig
 } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import { Badge } from '@renderer/components/ui/badge'
@@ -41,6 +46,9 @@ import {
 import { formatBytes } from '@renderer/utils/date'
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
 import SkinPicker from './SkinPicker.vue'
+import AiSettingsTab from './AiSettingsTab.vue'
+import TtsSettingsTab from './TtsSettingsTab.vue'
+import StudyKeybindingsCard from './StudyKeybindingsCard.vue'
 
 const props = defineProps<{
   settings: Settings
@@ -52,6 +60,7 @@ const props = defineProps<{
   totalCount: number
   syncing: boolean
   appVersion?: string
+  initialTab?: 'account' | 'window' | 'prefs' | 'ai' | 'tts'
 }>()
 
 const emit = defineEmits<{
@@ -76,7 +85,7 @@ function onOpacityCommit(key: 'capsuleOpacity' | 'cardOpacity', values?: number[
   emit('saveSettings', { [key]: Math.round(pct) / 100 })
 }
 
-const activeTab = ref('account')
+const activeTab = ref(props.initialTab || 'account')
 const showRail = computed(() => props.settings.skin === 'dingtalk')
 const exporting = ref(false)
 const exportMsg = ref('')
@@ -212,6 +221,18 @@ function togglePref(key: keyof StudyPreferences, checked: boolean): void {
   emit('savePreferences', { [key]: checked ? '1' : '0' } as Partial<StudyPreferences>)
 }
 
+function saveAiConfig(partial: Partial<AiConfig>): void {
+  emit('saveSettings', { ai: { ...props.settings.ai, ...partial } })
+}
+
+function saveTtsConfig(partial: Partial<TtsConfig>): void {
+  emit('saveSettings', { tts: { ...props.settings.tts, ...partial } })
+}
+
+function saveKeybindings(kb: StudyKeybindings): void {
+  emit('saveSettings', { keybindings: kb })
+}
+
 function resetPos(): void {
   void window.api.resetPosition()
 }
@@ -249,23 +270,31 @@ onUnmounted(() => {
       class="lexis-settings-tabs flex min-h-0 flex-1 flex-col"
     >
       <div class="lexis-settings-nav px-4 pt-3">
-        <TabsList class="grid w-full grid-cols-3" aria-label="设置分类">
-          <TabsTrigger value="account">
+        <TabsList class="grid w-full grid-cols-5" aria-label="设置分类">
+          <TabsTrigger value="account" class="px-1 text-[11.5px]">
             <UserCheck v-if="showRail" />
-            账号同步
+            账号
           </TabsTrigger>
-          <TabsTrigger value="window" data-settings-tab="window">
+          <TabsTrigger value="window" data-settings-tab="window" class="px-1 text-[11.5px]">
             <Monitor v-if="showRail" />
             窗口外观
           </TabsTrigger>
-          <TabsTrigger value="prefs">
+          <TabsTrigger value="prefs" class="px-1 text-[11.5px]">
             <SlidersHorizontal v-if="showRail" />
-            学习偏好
+            偏好
+          </TabsTrigger>
+          <TabsTrigger value="ai" data-act="settings-tab-ai" class="px-1 text-[11.5px]">
+            <Sparkles v-if="showRail" />
+            AI
+          </TabsTrigger>
+          <TabsTrigger value="tts" data-act="settings-tab-tts" class="px-1 text-[11.5px]">
+            <Volume2 v-if="showRail" />
+            语音
           </TabsTrigger>
         </TabsList>
       </div>
 
-      <div class="lexis-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div :key="activeTab" class="lexis-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
         <!-- Tab 1: Account -->
         <TabsContent value="account" class="space-y-3">
           <template v-if="session">
@@ -657,6 +686,13 @@ onUnmounted(() => {
             </div>
           </Card>
 
+          <!-- Study Keybindings (Vocap Default / Mobile QWE / Custom Recorder) -->
+          <StudyKeybindingsCard
+            :keybindings="settings.keybindings"
+            :is-mac="isMac"
+            @save-keybindings="saveKeybindings"
+          />
+
           <!-- Shortcuts & Position -->
           <Card class="divide-y divide-line-soft overflow-hidden text-xs">
             <div class="flex items-center justify-between px-3 py-2.5">
@@ -717,6 +753,16 @@ onUnmounted(() => {
             <CloudUpload class="h-3.5 w-3.5" />
             立即全量上报学习偏好
           </Button>
+        </TabsContent>
+
+        <!-- Tab 4: AI Enhancement (BYOK) -->
+        <TabsContent value="ai">
+          <AiSettingsTab :config="settings.ai" :is-mac="isMac" @save-ai="saveAiConfig" />
+        </TabsContent>
+
+        <!-- Tab 5: Custom TTS & Edge-TTS Fallback -->
+        <TabsContent value="tts">
+          <TtsSettingsTab :config="settings.tts" @save-tts="saveTtsConfig" />
         </TabsContent>
       </div>
     </Tabs>
