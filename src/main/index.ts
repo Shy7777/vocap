@@ -2450,6 +2450,43 @@ function registerIpc(): void {
         if (!params?.words?.length) {
           return { ok: false, error: '当前列表没有可导出的单词' }
         }
+        // Automatically backfill missing meanings/phonetics from local offline ECDICT / cache / local books (zero cloud scraping)
+        let enrichedCount = 0
+        let missingCount = 0
+        const enrichedWords = await Promise.all(
+          params.words.map(async (item) => {
+            let meaning = String(item.meaning || '').trim()
+            let us = item.us || ''
+            let uk = item.uk || ''
+            if (!meaning || (!us && !uk)) {
+              const hit =
+                dictService.lookupEcdict(item.w) ||
+                dictService.lookupCache(item.w) ||
+                (await localProvider.lookupWord(item.w))
+              if (hit) {
+                let changed = false
+                if (!meaning && hit.senses?.length) {
+                  meaning = hit.senses
+                    .slice(0, 2)
+                    .map((s) => `${s.p ? `${s.p} ` : ''}${s.i}`)
+                    .join('；')
+                  changed = true
+                }
+                if (!us && hit.us) {
+                  us = hit.us
+                  changed = true
+                }
+                if (!uk && hit.uk) {
+                  uk = hit.uk
+                  changed = true
+                }
+                if (changed) enrichedCount += 1
+              }
+            }
+            if (!meaning) missingCount += 1
+            return { w: item.w, us: us || undefined, uk: uk || undefined, meaning }
+          })
+        )
         let targetPath = process.env.DICTATION_PDF_PATH
           ? path.resolve(process.env.DICTATION_PDF_PATH)
           : ''
@@ -2460,7 +2497,7 @@ function registerIpc(): void {
           const now = new Date()
           const defaultPath = uniqueFilePath(
             app.getPath('downloads'),
-            `${safeTitle}-默写纸-${params.words.length}词-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`,
+            `${safeTitle}-默写纸-${enrichedWords.length}词-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`,
             '.pdf'
           )
           const opts: SaveDialogOptions = {
@@ -2474,8 +2511,8 @@ function registerIpc(): void {
           if (res.canceled || !res.filePath) return { ok: true, canceled: true }
           targetPath = res.filePath
         }
-        await exportWorksheetPdf(params, targetPath)
-        return { ok: true, path: targetPath }
+        await exportWorksheetPdf({ ...params, words: enrichedWords }, targetPath)
+        return { ok: true, path: targetPath, enrichedCount, missingCount }
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
       }

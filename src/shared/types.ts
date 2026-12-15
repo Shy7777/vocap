@@ -922,7 +922,14 @@ export interface LexisApi {
     words: Array<{ w: string; us?: string; uk?: string; meaning: string }>
     includeAnswers?: boolean
     showPhonetics?: boolean
-  }) => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>
+  }) => Promise<{
+    ok: boolean
+    canceled?: boolean
+    path?: string
+    enrichedCount?: number
+    missingCount?: number
+    error?: string
+  }>
   // General Dictionary & Offline MIT ECDICT
   dictGetStatus: () => Promise<EcdictStatus>
   dictDownloadEcdict: () => Promise<{ ok: boolean; status?: EcdictStatus; error?: string }>

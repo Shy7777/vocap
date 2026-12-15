@@ -333,17 +333,47 @@ const pdfLimit = ref<number>(100) // 0 means all words
 const pdfShuffle = ref(false)
 const pdfShowPhonetics = ref(false)
 const pdfIncludeAnswers = ref(true)
+const pdfSkipEmpty = ref(false)
+const ecdictInstalled = ref(false)
 
-function openPdfSheet(): void {
+async function openPdfSheet(): Promise<void> {
   if (!currentFilteredWordIds.value.length) return
   pdfLimit.value = currentFilteredWordIds.value.length <= 100 ? 0 : 100
+  pdfSkipEmpty.value = false
   pdfSheetOpen.value = true
+  try {
+    const st = await window.api.dictGetStatus()
+    ecdictInstalled.value = !!st?.installed
+  } catch {
+    ecdictInstalled.value = false
+  }
 }
 
+const pdfCandidateWords = computed(() => {
+  const all = currentFilteredWordIds.value
+    .map((id) => wordById.value.get(id))
+    .filter((w): w is WordItem => !!w)
+  return pdfSkipEmpty.value ? all.filter((w) => (w.senses || []).length > 0) : all
+})
+
 const pdfExportCount = computed(() => {
-  const total = currentFilteredWordIds.value.length
+  const total = pdfCandidateWords.value.length
   if (pdfLimit.value <= 0) return total
   return Math.min(total, pdfLimit.value)
+})
+
+const pdfRawMissingCount = computed(() => {
+  const all = currentFilteredWordIds.value
+    .map((id) => wordById.value.get(id))
+    .filter((w): w is WordItem => !!w)
+  const slice = pdfLimit.value > 0 ? all.slice(0, pdfLimit.value) : all
+  return slice.filter((w) => !(w.senses || []).length).length
+})
+
+const pdfMissingMeaningCount = computed(() => {
+  const slice =
+    pdfLimit.value > 0 ? pdfCandidateWords.value.slice(0, pdfLimit.value) : pdfCandidateWords.value
+  return slice.filter((w) => !(w.senses || []).length).length
 })
 
 function launchDictation(): void {
@@ -352,14 +382,11 @@ function launchDictation(): void {
 }
 
 async function confirmExportPdf(): Promise<void> {
-  if (exportingPdf.value || !currentFilteredWordIds.value.length) return
+  if (exportingPdf.value || !pdfCandidateWords.value.length) return
   exportingPdf.value = true
   try {
-    let list = currentFilteredWordIds.value
-      .map((id) => wordById.value.get(id))
-      .filter((w): w is WordItem => !!w)
+    let list = [...pdfCandidateWords.value]
     if (pdfShuffle.value) {
-      list = [...list]
       for (let i = list.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1))
         ;[list[i], list[j]] = [list[j], list[i]]
@@ -386,7 +413,12 @@ async function confirmExportPdf(): Promise<void> {
     })
     if (res.ok && !res.canceled) {
       pdfSheetOpen.value = false
-      emit('toast', `默写纸 PDF 已导出：${res.path}`, 'success')
+      const fileName = (res.path || '').split(/[\\/]/).pop() || '默写纸.pdf'
+      const extra =
+        res.enrichedCount && res.enrichedCount > 0
+          ? `（已用离线词典补全 ${res.enrichedCount} 词）`
+          : ''
+      emit('toast', `已导出：${fileName}${extra}`, 'success')
     } else if (!res.ok) {
       emit('toast', `导出失败：${res.error || '未知错误'}`, 'warning')
     }
@@ -816,14 +848,46 @@ onUnmounted(() => {
                 @update:model-value="(v) => (pdfIncludeAnswers = !!v)"
               />
             </div>
+
+            <div
+              v-if="pdfRawMissingCount > 0 && !ecdictInstalled"
+              class="flex items-center justify-between px-3 py-2"
+            >
+              <div>
+                <div class="text-xs font-medium text-foreground">仅导出已缓存释义的词</div>
+                <div class="text-[10px] text-muted-foreground">
+                  跳过尚未缓存释义的词，避免打印空白项
+                </div>
+              </div>
+              <Switch
+                data-act="pdf-toggle-skip-empty"
+                :model-value="pdfSkipEmpty"
+                @update:model-value="(v) => (pdfSkipEmpty = !!v)"
+              />
+            </div>
           </Card>
+
+          <p
+            v-if="pdfMissingMeaningCount > 0 && ecdictInstalled"
+            class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.08] px-2.5 py-1.5 text-[10.5px] leading-relaxed text-emerald-300"
+          >
+            当前选中含 {{ pdfMissingMeaningCount }} 个未缓存词，导出时将自动用本地离线 ECDICT
+            补全中文释义与音标。
+          </p>
+          <p
+            v-else-if="pdfMissingMeaningCount > 0 && !pdfSkipEmpty"
+            class="rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-2.5 py-1.5 text-[10.5px] leading-relaxed text-amber-300"
+          >
+            有 {{ pdfMissingMeaningCount }} 个云端词尚未缓存释义（会显示为空白）。建议先到「设置 →
+            偏好」安装离线 ECDICT 自动补全，或开启上方「仅导出已缓存释义的词」。
+          </p>
 
           <Button
             variant="default"
             size="sm"
             class="w-full"
             data-act="wordbook-confirm-pdf"
-            :disabled="exportingPdf"
+            :disabled="exportingPdf || pdfExportCount === 0"
             @click="confirmExportPdf"
           >
             <FileDown class="h-3.5 w-3.5" />
