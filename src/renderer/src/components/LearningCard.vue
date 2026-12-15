@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   BarChart3,
   BookOpen,
@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Headphones,
+  Keyboard,
   Library,
   Plus,
   Settings as SettingsIcon,
@@ -22,6 +23,7 @@ import type {
   DetailTab,
   FsrsPreviewMap,
   QueueScope,
+  SpellHintMode,
   StudyKeybindings,
   StudyMode,
   WordDetail,
@@ -37,6 +39,7 @@ import { formatKeyLabel, normalizeKeybindings } from '@renderer/utils/keybinding
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
 import WordDetailTabs from './WordDetailTabs.vue'
 import QuizPanel from './QuizPanel.vue'
+import SpellPanel from './SpellPanel.vue'
 
 const props = defineProps<{
   word: WordItem | null
@@ -66,6 +69,9 @@ const props = defineProps<{
   playingKey: string | null
   aiConfig?: AiConfig
   keybindings?: StudyKeybindings
+  spellHintMode?: SpellHintMode
+  spellSound?: boolean
+  isCardActive?: boolean
   queueIndex: number
   queueLength: number
   registerEscHandler?: (fn: () => boolean) => () => void
@@ -75,6 +81,8 @@ const emit = defineEmits<{
   'update:mode': [mode: StudyMode]
   'update:tab': [tab: DetailTab]
   'update:scope': [scope: QueueScope]
+  'update:spellHintMode': [mode: SpellHintMode]
+  'update:spellSound': [enabled: boolean]
   reveal: []
   pickQuiz: [index: number]
   mark: [mark: WordMark]
@@ -158,6 +166,14 @@ const isMac = computed(
 const kb = computed(() => normalizeKeybindings(props.keybindings))
 const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true): string =>
   formatKeyLabel(kb.value[action], isMac.value, compact)
+
+const spellSolved = ref(false)
+watch(
+  () => [props.word?.id, props.mode],
+  () => {
+    spellSolved.value = false
+  }
+)
 </script>
 
 <template>
@@ -264,7 +280,14 @@ const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true)
 
       <!-- Word Hero -->
       <div v-if="word">
-        <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+        <div
+          v-if="mode === 'spell' && !spellSolved"
+          class="flex items-center gap-2 py-0.5 text-foreground/90"
+        >
+          <Keyboard class="h-5 w-5 text-primary shrink-0" />
+          <span class="text-base font-semibold tracking-tight">随手拼 · 盲打拼写</span>
+        </div>
+        <div v-else class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <h1
             class="text-[28px] font-bold tracking-tight leading-tight text-foreground select-text"
           >
@@ -352,16 +375,32 @@ const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true)
         :model-value="mode"
         @update:model-value="(val) => emit('update:mode', val as StudyMode)"
       >
-        <TabsList class="grid w-full grid-cols-3">
+        <TabsList class="grid w-full grid-cols-4">
           <TabsTrigger value="browse" data-mode="browse">浏览</TabsTrigger>
           <TabsTrigger value="recall" data-mode="recall">回忆</TabsTrigger>
           <TabsTrigger value="quiz" data-mode="quiz">四选一</TabsTrigger>
+          <TabsTrigger value="spell" data-mode="spell">拼写</TabsTrigger>
         </TabsList>
       </Tabs>
     </div>
 
     <!-- Main Body -->
     <QuizPanel v-if="mode === 'quiz' && word" :quiz="quiz" @pick="(i) => emit('pickQuiz', i)" />
+    <SpellPanel
+      v-else-if="mode === 'spell' && word"
+      :word="word"
+      :detail="detail"
+      :accent="accent"
+      :hint-mode="spellHintMode || 'first'"
+      :sound-enabled="spellSound !== false"
+      :fsrs-preview="fsrsPreview"
+      :active="!!isCardActive"
+      @complete="(m) => emit('mark', m)"
+      @play-word="(acc) => emit('playWord', acc)"
+      @update:hint-mode="(m) => emit('update:spellHintMode', m)"
+      @update:sound-enabled="(v) => emit('update:spellSound', v)"
+      @update:solved="(v) => (spellSolved = v)"
+    />
     <WordDetailTabs
       v-else-if="word"
       :word="word"
@@ -445,8 +484,11 @@ const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true)
       </template>
     </div>
 
-    <!-- Footer Mark Bar -->
-    <div v-if="word" class="border-t border-white/[0.08] bg-black/20 px-3.5 py-2.5">
+    <!-- Footer Mark Bar (hidden in Spell mode where SpellPanel handles settlement) -->
+    <div
+      v-if="word && mode !== 'spell'"
+      class="border-t border-white/[0.08] bg-black/20 px-3.5 py-2.5"
+    >
       <div class="grid grid-cols-5 gap-1.5">
         <Button
           variant="outline"

@@ -86,7 +86,8 @@ export interface WordMetaPatch {
 }
 
 export type AccentType = 'US' | 'UK'
-export type StudyMode = 'browse' | 'recall' | 'quiz'
+export type StudyMode = 'browse' | 'recall' | 'quiz' | 'spell'
+export type SpellHintMode = 'first' | 'skeleton' | 'blind'
 export type DetailTab = 'senses' | 'ex' | 'phr' | 'root' | 'fam' | 'syn' | 'ai'
 export type WordMark = 'known' | 'familiar' | 'fuzzy' | 'unknown'
 export type QueueScope = 'daily' | 'favs' | 'all'
@@ -427,6 +428,8 @@ export interface Settings {
   fsrsRetention: number
   fsrsQueueOrder: FsrsQueueOrder
   onlineDictFallback: boolean
+  spellHintMode: SpellHintMode
+  spellSound: boolean
   passThrough: boolean
   hoverExpand: boolean
   capsuleOpacity: number

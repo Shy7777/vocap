@@ -1125,6 +1125,9 @@ export function useLexisApp() {
       audio.stop()
     }
     if (m === 'quiz') ensureQuiz()
+    if (m === 'spell' && currentWord.value && !collapsed.value && activeDrawer.value === 'none') {
+      void audio.playWord(currentWord.value, state.value?.settings.accent || 'US')
+    }
   })
 
   watch(tab, () => {
@@ -1170,6 +1173,9 @@ export function useLexisApp() {
 
     const w = currentWord.value
     if (!w) return
+
+    // In Spell mode, yield keyboard keys (letters / Space / Tab / Enter / Backspace) to SpellPanel
+    if (mode.value === 'spell') return
 
     const token = eventToKeyToken(ev)
     if (!token) return

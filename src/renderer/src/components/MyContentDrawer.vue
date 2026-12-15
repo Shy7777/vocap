@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   Headphones,
+  Keyboard,
   Library,
   PenTool,
   Play,
@@ -39,6 +40,7 @@ const emit = defineEmits<{
   openDictationSource: [wordIds: number[], title: string]
   openWordbook: [tab: WordbookTab, dateFilter?: string | null]
   openFavQueue: []
+  openSpell: []
   openAiStory: []
   openAiLookup: [initialTab: 'lookup' | 'notebook']
   openAiSettings: []
@@ -326,6 +328,24 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
 
         <!-- Content List (§1) -->
         <Card class="divide-y divide-white/[0.06] overflow-hidden">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
+            data-act="mc-spell"
+            @click="emit('openSpell')"
+          >
+            <div class="flex items-center gap-2.5">
+              <Keyboard class="h-4 w-4 text-primary" />
+              <div>
+                <div class="text-[13px] font-medium text-foreground">随手拼 · 盲打拼写</div>
+                <div class="text-[11px] text-muted-foreground">
+                  首字母 / 音节骨架 / 纯盲打，键盘过关自动结算
+                </div>
+              </div>
+            </div>
+            <ChevronRight class="h-4 w-4 text-muted-foreground" />
+          </button>
+
           <button
             type="button"
             class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"

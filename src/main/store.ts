@@ -95,11 +95,13 @@ export const DEFAULT_KEYBINDINGS: Settings['keybindings'] = {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 11,
+  settingsVersion: 12,
   dataSource: 'cloud',
   fsrsRetention: 0.9,
   fsrsQueueOrder: 'mix',
   onlineDictFallback: true,
+  spellHintMode: 'first',
+  spellSound: true,
   passThrough: false,
   hoverExpand: false,
   capsuleOpacity: 0.82,
@@ -300,8 +302,21 @@ export class VocapStore {
       }
       migrated = true
     }
+    if (ver < 12) {
+      if (
+        rawSettings.spellHintMode !== 'first' &&
+        rawSettings.spellHintMode !== 'skeleton' &&
+        rawSettings.spellHintMode !== 'blind'
+      ) {
+        this.settings.spellHintMode = 'first'
+      }
+      if (typeof rawSettings.spellSound !== 'boolean') {
+        this.settings.spellSound = true
+      }
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 11
+      this.settings.settingsVersion = 12
       this.saveSettings()
     }
 

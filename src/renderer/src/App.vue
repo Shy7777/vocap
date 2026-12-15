@@ -101,12 +101,17 @@ function onAppContextMenu(ev: MouseEvent): void {
         :playing-key="app.audio.playingKey.value"
         :ai-config="app.state.value.settings.ai"
         :keybindings="app.state.value.settings.keybindings"
+        :spell-hint-mode="app.state.value.settings.spellHintMode"
+        :spell-sound="app.state.value.settings.spellSound"
+        :is-card-active="!app.collapsed.value && app.activeDrawer.value === 'none'"
         :queue-index="app.idx.value"
         :queue-length="app.queue.value.length"
         :register-esc-handler="app.registerEscHandler"
         @update:mode="app.setMode"
         @update:tab="(t) => (app.tab.value = t)"
         @update:scope="app.setQueueScope"
+        @update:spell-hint-mode="(m) => app.saveSettings({ spellHintMode: m })"
+        @update:spell-sound="(v) => app.saveSettings({ spellSound: v })"
         @reveal="app.revealed.value = true"
         @pick-quiz="app.pickQuizOption"
         @mark="app.markWord"
@@ -174,6 +179,12 @@ function onAppContextMenu(ev: MouseEvent): void {
             app.openWordbook({ initialTab: tab, initialDateFilter: dateFilter || null }, true)
         "
         @open-fav-queue="openFavQueueFromMyContent"
+        @open-spell="
+          () => {
+            app.closeDrawer()
+            app.setMode('spell')
+          }
+        "
         @open-ai-story="app.openAiStory(true)"
         @open-ai-lookup="(tab) => app.openAiLookup('', tab, true)"
         @open-ai-settings="app.openSettingsTab('ai', true)"
