@@ -13,6 +13,7 @@ import OverviewDrawer from './components/OverviewDrawer.vue'
 import SettingsDrawer from './components/SettingsDrawer.vue'
 import AiStoryDrawer from './components/AiStoryDrawer.vue'
 import AiLookupDrawer from './components/AiLookupDrawer.vue'
+import WindowResizeHandles from './components/WindowResizeHandles.vue'
 import ToastHost from './components/ToastHost.vue'
 
 const app = useLexisApp()
@@ -91,6 +92,8 @@ function onAppContextMenu(ev: MouseEvent): void {
       :fav="app.currentWord.value ? app.isFav(app.currentWord.value.id) : false"
       :paused="app.paused.value"
       :word-only="!!app.state.value.settings.capsuleWordOnly"
+      :opacity="app.state.value.settings.capsuleOpacity"
+      :text-color="app.state.value.settings.capsuleTextColor"
       :walkman="app.walkman"
       @hover-change="(h) => (app.capsuleHovered.value = h)"
     />
@@ -428,6 +431,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         @logout="app.logout"
         @login-success="app.onLoginSuccess"
       />
+      <WindowResizeHandles />
     </template>
 
     <ToastHost

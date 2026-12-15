@@ -651,6 +651,42 @@ onUnmounted(() => {
                 @value-commit="(v) => onOpacityCommit('cardOpacity', v)"
               />
             </div>
+
+            <div class="space-y-1.5 border-t border-line-soft pt-2.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-medium text-foreground">胶囊文字配色</span>
+                <span class="text-[10px] text-muted-foreground">
+                  {{
+                    (settings.capsuleTextColor ?? 'auto') === 'auto'
+                      ? '浅色低透明自动切亮白'
+                      : settings.capsuleTextColor === 'light'
+                        ? '始终高对比亮白字'
+                        : '始终深黑字（适配浅底）'
+                  }}
+                </span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button
+                  v-for="opt in [
+                    { id: 'auto', label: '自动' },
+                    { id: 'light', label: '亮白字' },
+                    { id: 'dark', label: '深黑字' }
+                  ] as const"
+                  :key="opt.id"
+                  type="button"
+                  :data-capsule-text-opt="opt.id"
+                  class="rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                  :class="
+                    (settings.capsuleTextColor ?? 'auto') === opt.id
+                      ? 'border-primary/50 bg-primary/15 text-primary'
+                      : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
+                  "
+                  @click="emit('saveSettings', { capsuleTextColor: opt.id })"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
           </Card>
 
           <Card class="divide-y divide-line-soft overflow-hidden">

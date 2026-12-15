@@ -61,6 +61,10 @@ const api: LexisApi = {
   fitCapsuleWidth: (width: number) => ipcRenderer.send('fit-capsule-width', width),
   getBounds: () => ipcRenderer.invoke('get-bounds'),
   moveWindow: (pos: { x: number; y: number }) => ipcRenderer.send('move-window', pos),
+  setWindowBounds: (
+    bounds: { x: number; y: number; width: number; height: number },
+    persist?: boolean
+  ) => ipcRenderer.send('set-window-bounds', bounds, !!persist),
   // Extended v3 endpoints
   getDashboard: () => ipcRenderer.invoke('get-dashboard'),
   getOverview: (opts?: { force?: boolean }) => ipcRenderer.invoke('get-overview', opts),

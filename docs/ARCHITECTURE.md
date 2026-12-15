@@ -6,7 +6,7 @@
   - macOS：层级 `screen-saver`，开启全空间与全屏应用上方可见（`setVisibleOnAllWorkspaces`），使用单色模板托盘图标。
   - Windows：层级 `pop-up-menu`，使用彩色 20×20 托盘图标。
   - Linux：启用 `--enable-transparent-visuals`，层级 `floating`，使用彩色 20×20 托盘图标。
-- **尺寸**：收起胶囊自适应宽度（`210–640 × 46`），展开学习卡 `420 × 640`，默认锚定在主屏右下角（边距 `18px`）。
+- **尺寸**：收起胶囊自适应宽度（`210–640 × 46`），展开学习卡默认 `420 × 640` 并支持四边与四角自由拖拽缩放（`390×500 ~ 860×980`，自动记忆尺寸，双击边框或 `⌘⇧L` 恢复默认尺寸与位置），默认锚定在主屏右下角（边距 `18px`）。
 - **展开 / 收起与拖拽**：关闭悬停展开时点击展开、按住直接拖动并记忆屏幕锚点；开启悬停展开或鼠标穿透时由主进程轮询鼠标位置驱动。按 `⌘⇧L` / `Ctrl+Shift+L` 复位默认位置。
 - **安全与权限**：
   - `contextIsolation: true`、`nodeIntegration: false`。
@@ -32,7 +32,7 @@
 
 - 状态与词书：`getState`, `getWordbooks`, `switchWordbook`, `prefetchWords`
 - 词条与音频：`getDetail`, `lookupWord`, `getAudio`, `getAlphabet`, `fetchRemoteAudio`, `synthesizeTts`
-- 窗口控制：`setCollapsed`, `wantMouse`, `settingsOpen`, `walkmanState`, `setDragging`, `fitCapsuleWidth`, `getBounds`, `moveWindow`, `resize`, `resetPosition`, `toggleBoss`, `quitApp`, `showContextMenu`, `openExternal`
+- 窗口控制：`setCollapsed`, `wantMouse`, `settingsOpen`, `walkmanState`, `setDragging`, `fitCapsuleWidth`, `getBounds`, `moveWindow`, `setWindowBounds`, `resize`, `resetPosition`, `toggleBoss`, `quitApp`, `showContextMenu`, `openExternal`
 - 学习与设置：`mark`, `fav`, `saveSettings`, `savePreferences`
 - 同步与统计：`loginSend`, `loginVerify`, `logout`, `syncPull`, `reportDuration`, `getDashboard`, `getOverview`, `exportOverview`, `signIn`, `updateDailyLearn`, `finishDailyPlan`
 - AI 增强层（BYOK）：`aiGetStatus`, `aiSetApiKey`, `aiTestConnection`, `aiClearCache`, `aiAbort`, `aiGetWordNote`, `aiGenerateWordNote`, `aiReviewSentence`, `aiSaveWordSentence`, `aiDeleteWordSentence`, `aiListStories`, `aiDeleteStory`, `aiGenerateStory`, `aiContextLookup`, `aiListNotebook`, `aiAddNotebook`, `aiRemoveNotebook`, `aiGetCoachReport`, `aiGenerateCoachReport`

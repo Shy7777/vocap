@@ -90,6 +90,7 @@ export interface WordMetaPatch {
 export type AccentType = 'US' | 'UK'
 export type StudyMode = 'browse' | 'recall' | 'quiz' | 'spell'
 export type SpellHintMode = 'first' | 'skeleton' | 'blind'
+export type CapsuleTextMode = 'auto' | 'light' | 'dark'
 export type DetailTab = 'senses' | 'ex' | 'phr' | 'root' | 'fam' | 'syn' | 'ai'
 export type WordMark = 'known' | 'familiar' | 'fuzzy' | 'unknown'
 export type QueueScope = 'daily' | 'favs' | 'all'
@@ -485,6 +486,9 @@ export interface Settings {
   hoverExpand: boolean
   capsuleOpacity: number
   cardOpacity: number
+  capsuleTextColor?: CapsuleTextMode
+  cardWidth?: number
+  cardHeight?: number
   interval: number
   accent: AccentType
   exRate: number
@@ -736,6 +740,7 @@ export interface LexisApi {
   fitCapsuleWidth: (width: number) => void
   getBounds: () => Promise<WindowBounds | null>
   moveWindow: (pos: { x: number; y: number }) => void
+  setWindowBounds: (bounds: WindowBounds, persist?: boolean) => void
   // Extended v3 capabilities (docs/FRONTEND.md §7)
   getDashboard: () => Promise<{ ok: boolean; data?: DashboardData | null; error?: string }>
   getOverview: (opts?: {

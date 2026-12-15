@@ -68,11 +68,32 @@ if (!gotSingleInstanceLock) {
 const CAPSULE_MIN_W = 210
 const CAPSULE_MAX_W = 640
 const CAPSULE_H = 46
-const EXPANDED = { w: 420, h: 640 }
+const EXPANDED_DEFAULT = { w: 420, h: 640 }
+const EXPANDED_MIN_W = 390
+const EXPANDED_MIN_H = 500
+const EXPANDED_MAX_W = 860
+const EXPANDED_MAX_H = 980
 const MARGIN = 18
 
 let capsuleWidth = 360
 const collapsedSize = (): { w: number; h: number } => ({ w: capsuleWidth, h: CAPSULE_H })
+
+function clampExpandedSize(
+  rawW?: number,
+  rawH?: number,
+  display?: Electron.Display
+): { w: number; h: number } {
+  const wa = (display || screen.getPrimaryDisplay()).workArea
+  const maxW = Math.max(EXPANDED_MIN_W, Math.min(EXPANDED_MAX_W, wa.width - 24))
+  const maxH = Math.max(EXPANDED_MIN_H, Math.min(EXPANDED_MAX_H, wa.height - 24))
+  const w = Math.max(EXPANDED_MIN_W, Math.min(maxW, Math.round(Number(rawW) || EXPANDED_DEFAULT.w)))
+  const h = Math.max(EXPANDED_MIN_H, Math.min(maxH, Math.round(Number(rawH) || EXPANDED_DEFAULT.h)))
+  return { w, h }
+}
+
+function expandedSize(display?: Electron.Display): { w: number; h: number } {
+  return clampExpandedSize(store.settings.cardWidth, store.settings.cardHeight, display)
+}
 
 const MARK_SCHEDULE: Record<WordMark, number> = {
   known: 7,
@@ -354,9 +375,10 @@ function animateTo(expandedTarget: boolean): void {
     animTimer = null
   }
   const [fromX, fromY] = win.getPosition()
-  const fromSize = expandedTarget ? collapsedSize() : EXPANDED
+  const expSize = expandedSize()
+  const fromSize = expandedTarget ? collapsedSize() : expSize
   const from = { x: fromX, y: fromY, width: fromSize.w, height: fromSize.h }
-  const to = targetBounds(expandedTarget ? EXPANDED : collapsedSize())
+  const to = targetBounds(expandedTarget ? expSize : collapsedSize())
   const isWin = process.platform === 'win32'
   if (isWin) {
     win.setResizable(true)
@@ -1049,8 +1071,11 @@ function quitAppCleanly(): void {
 
 function resetWindowPosition(): void {
   customAnchor = null
+  store.settings.cardWidth = EXPANDED_DEFAULT.w
+  store.settings.cardHeight = EXPANDED_DEFAULT.h
+  store.saveSettings()
   if (win && !win.isDestroyed()) {
-    applyWindowBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
+    applyWindowBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED_DEFAULT))
   }
 }
 
@@ -1110,7 +1135,7 @@ function keepTopmost(): void {
 }
 
 function createWindow(): void {
-  const bounds = targetBounds(collapsed ? collapsedSize() : EXPANDED)
+  const bounds = targetBounds(collapsed ? collapsedSize() : expandedSize())
   const appIcon = loadAppIcon()
   win = new BrowserWindow({
     ...bounds,
@@ -1668,11 +1693,21 @@ function registerIpc(): void {
     walkmanPlaying = !!st?.playing
     updateTrayMenu()
   })
+  let winResizeUnlocked = false
+  const lockWinSizeIfNeeded = (): void => {
+    if (process.platform !== 'win32' || !winResizeUnlocked || !win || win.isDestroyed()) return
+    const sz = collapsed ? collapsedSize() : expandedSize()
+    win.setMinimumSize(sz.w, sz.h)
+    win.setMaximumSize(sz.w, sz.h)
+    win.setResizable(false)
+    winResizeUnlocked = false
+  }
   ipcMain.on('set-dragging', (_e, v: boolean) => {
     isDragging = !!v
     if (!isDragging) {
       lastMovedX = null
       lastMovedY = null
+      lockWinSizeIfNeeded()
     }
   })
   ipcMain.on('fit-capsule-width', (_e, rawWidth: number) => {
@@ -1690,9 +1725,64 @@ function registerIpc(): void {
   ipcMain.handle('get-bounds', () => {
     if (!win || win.isDestroyed()) return null
     const [x, y] = win.getPosition()
-    const size = collapsed ? collapsedSize() : EXPANDED
+    const size = collapsed ? collapsedSize() : expandedSize()
     return { x, y, width: size.w, height: size.h }
   })
+  ipcMain.on(
+    'set-window-bounds',
+    (_e, rect: { x: number; y: number; width: number; height: number }, persist?: boolean) => {
+      if (!win || win.isDestroyed() || collapsed || !rect) return
+      const rawX = Math.round(rect.x)
+      const rawY = Math.round(rect.y)
+      if (
+        !Number.isFinite(rawX) ||
+        !Number.isFinite(rawY) ||
+        !Number.isFinite(rect.width) ||
+        !Number.isFinite(rect.height)
+      ) {
+        return
+      }
+      const display = screen.getDisplayNearestPoint({
+        x: rawX + Math.round(rect.width / 2),
+        y: rawY + Math.round(rect.height / 2)
+      })
+      const wa = display.workArea
+      const clampedSize = clampExpandedSize(rect.width, rect.height, display)
+      const clampedX = Math.max(wa.x + 8, Math.min(rawX, wa.x + wa.width - clampedSize.w - 8))
+      const clampedY = Math.max(wa.y + 8, Math.min(rawY, wa.y + wa.height - clampedSize.h - 8))
+      const target: Electron.Rectangle = {
+        x: clampedX,
+        y: clampedY,
+        width: clampedSize.w,
+        height: clampedSize.h
+      }
+
+      if (process.platform === 'win32' && !winResizeUnlocked) {
+        win.setResizable(true)
+        win.setMinimumSize(EXPANDED_MIN_W, EXPANDED_MIN_H)
+        win.setMaximumSize(0, 0)
+        winResizeUnlocked = true
+      }
+      lastMovedX = null
+      lastMovedY = null
+      win.setBounds(target, false)
+
+      store.settings.cardWidth = target.width
+      store.settings.cardHeight = target.height
+      const centerX = target.x + target.width / 2
+      customAnchor = {
+        left: target.x,
+        right: target.x + target.width,
+        bottom: target.y + target.height,
+        align: centerX < wa.x + wa.width / 2 ? 'left' : 'right'
+      }
+
+      if (persist) {
+        store.saveSettings()
+        lockWinSizeIfNeeded()
+      }
+    }
+  )
   ipcMain.on('move-window', (_e, pos: { x: number; y: number }) => {
     if (!win || win.isDestroyed() || !pos) return
     const nextX = Math.round(pos.x)
@@ -1706,7 +1796,7 @@ function registerIpc(): void {
     // to prevent Windows fractional-DPI (125%/150%) getBounds/setBounds runaway window inflation.
     win.setPosition(nextX, nextY, false)
 
-    const size = collapsed ? collapsedSize() : EXPANDED
+    const size = collapsed ? collapsedSize() : expandedSize()
     const display = screen.getDisplayNearestPoint({
       x: nextX + Math.round(size.w / 2),
       y: nextY + Math.round(size.h / 2)
