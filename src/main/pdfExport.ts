@@ -50,9 +50,9 @@ export function buildDictationWorksheetHtml(payload: DictationPdfPayload): strin
       ? `导出前 ${words.length} 词（原列表共 ${totalProvided} 词）`
       : `共 ${words.length} 词`,
     showPhonetics ? '含音标提示' : '纯中文提示',
-    includeAnswers ? '含参考答案页' : '不含答案页',
-    formatToday()
+    includeAnswers ? '含参考答案页' : '不含答案页'
   ]
+  const today = formatToday()
   const subtitle = escapeHtml(
     payload.subtitle ? `${payload.subtitle} · ${subParts[0]}` : subParts.join(' · ')
   )
@@ -107,13 +107,14 @@ export function buildDictationWorksheetHtml(payload: DictationPdfPayload): strin
     line-height: 1.45;
   }
   .header {
+    margin-bottom: 14px;
+  }
+  .header-top {
     display: flex;
     justify-content: space-between;
     align-items: flex-end;
     gap: 12px;
-    padding-bottom: 10px;
-    margin-bottom: 14px;
-    border-bottom: 1.5px solid #18181b;
+    padding-bottom: 8px;
   }
   .brand {
     font-size: 9px;
@@ -121,31 +122,56 @@ export function buildDictationWorksheetHtml(payload: DictationPdfPayload): strin
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: #d97706;
-    margin-bottom: 3px;
+    margin-bottom: 2px;
   }
   h1 {
     margin: 0;
     font-size: 18px;
     font-weight: 700;
     color: #09090b;
+    line-height: 1.25;
   }
   .sub {
-    margin-top: 3px;
-    font-size: 10.5px;
+    font-size: 10px;
     color: #52525b;
-  }
-  .score-box {
-    text-align: right;
-    font-size: 10.5px;
-    color: #3f3f46;
     white-space: nowrap;
     flex-shrink: 0;
+    padding-bottom: 2px;
   }
-  .score-line {
+  .meta-bar {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 7px 10px;
+    background: #f8fafc;
+    border-top: 1.5px solid #18181b;
+    border-bottom: 1px solid #d4d4d8;
+    font-size: 10.5px;
+    color: #3f3f46;
+  }
+  .meta-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .meta-label {
+    color: #52525b;
+    font-weight: 500;
+  }
+  .meta-value {
+    color: #18181b;
+    font-variant-numeric: tabular-nums;
+  }
+  .meta-line {
     display: inline-block;
+    width: 64px;
+    border-bottom: 1px solid #71717a;
+    height: 12px;
+  }
+  .meta-line-sm {
     width: 50px;
-    border-bottom: 1px solid #52525b;
-    margin: 0 3px;
   }
   /* Strictly equal 50/50 columns via minmax(0, 1fr) so long meanings NEVER overflow or shrink the page */
   .grid {
@@ -251,14 +277,32 @@ export function buildDictationWorksheetHtml(payload: DictationPdfPayload): strin
 </head>
 <body>
   <div class="header">
-    <div>
-      <div class="brand">VOCAP · DICTATION WORKSHEET</div>
-      <h1>${title}</h1>
+    <div class="header-top">
+      <div>
+        <div class="brand">VOCAP · DICTATION WORKSHEET</div>
+        <h1>${title}</h1>
+      </div>
       <div class="sub">${subtitle}</div>
     </div>
-    <div class="score-box">
-      <div>姓名：<span class="score-line"></span></div>
-      <div style="margin-top: 5px;">得分：<span class="score-line"></span> / ${words.length}</div>
+    <div class="meta-bar">
+      <span class="meta-item">
+        <span class="meta-label">姓名：</span>
+        <span class="meta-line"></span>
+      </span>
+      <span class="meta-item">
+        <span class="meta-label">日期：</span>
+        <span class="meta-value">${today}</span>
+      </span>
+      <span class="meta-item">
+        <span class="meta-label">用时：</span>
+        <span class="meta-line meta-line-sm"></span>
+        <span class="meta-label">分钟</span>
+      </span>
+      <span class="meta-item">
+        <span class="meta-label">得分：</span>
+        <span class="meta-line meta-line-sm"></span>
+        <span class="meta-value">/ ${words.length}</span>
+      </span>
     </div>
   </div>
   <div class="grid">${promptRows}</div>
