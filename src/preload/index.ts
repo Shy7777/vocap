@@ -6,6 +6,7 @@ import type {
   AiStoryStyle,
   AiStreamEvent,
   AppState,
+  DataSourceMode,
   LexisApi,
   OverviewData,
   Settings,
@@ -145,6 +146,23 @@ const api: LexisApi = {
   }) => ipcRenderer.invoke('tts-synthesize', params),
   ttsPrefetch: (params: { text: string; lang: TtsLang; rate?: number }) =>
     ipcRenderer.send('tts-prefetch', params),
+  // Pluggable Data Source & Local SQLite Provider
+  switchDataSource: (mode: DataSourceMode) => ipcRenderer.invoke('switch-data-source', mode),
+  localPickImportFile: () => ipcRenderer.invoke('local-pick-import-file'),
+  localPreviewImport: (params: { filePath?: string; rawText?: string; fileName?: string }) =>
+    ipcRenderer.invoke('local-preview-import', params),
+  localImportWordbook: (params: {
+    filePath?: string
+    rawText?: string
+    fileName?: string
+    name: string
+    desc?: string
+  }) => ipcRenderer.invoke('local-import-wordbook', params),
+  localListWordbooks: () => ipcRenderer.invoke('local-list-wordbooks'),
+  localSwitchWordbook: (bookId: number) => ipcRenderer.invoke('local-switch-wordbook', bookId),
+  localDeleteWordbook: (bookId: number) => ipcRenderer.invoke('local-delete-wordbook', bookId),
+  localExportWordbook: (bookId: number) => ipcRenderer.invoke('local-export-wordbook', bookId),
+  localExportBackup: () => ipcRenderer.invoke('local-export-backup'),
   // Events
   onInit: (fn: (state: AppState) => void) => subscribe<AppState>('init', fn),
   onWordsUpdated: (fn: (patches: WordMetaPatch[]) => void) =>

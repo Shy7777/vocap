@@ -1,0 +1,381 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import {
+  BookOpen,
+  CheckCircle2,
+  ClipboardPaste,
+  Database,
+  Download,
+  FileUp,
+  FolderOpen,
+  Trash2,
+  X
+} from '@lucide/vue'
+import type { AppState, BookMeta, ImportWordbookPreview, LocalWordBookMeta } from '@shared/types'
+import { Button } from '@renderer/components/ui/button'
+import { Badge } from '@renderer/components/ui/badge'
+import { Card } from '@renderer/components/ui/card'
+import { Input } from '@renderer/components/ui/input'
+
+defineProps<{
+  books: LocalWordBookMeta[]
+  activeBook: BookMeta
+}>()
+
+const emit = defineEmits<{
+  switchBook: [bookId: number]
+  deleteBook: [bookId: number]
+  imported: [state: AppState]
+}>()
+
+const pasteOpen = ref(false)
+const pasteText = ref('')
+const preview = ref<ImportWordbookPreview | null>(null)
+const importName = ref('')
+const importDesc = ref('')
+const busy = ref(false)
+const statusMsg = ref('')
+const statusErr = ref(false)
+
+function clearPreview(): void {
+  preview.value = null
+  importName.value = ''
+  importDesc.value = ''
+}
+
+async function pickFile(): Promise<void> {
+  busy.value = true
+  statusMsg.value = ''
+  statusErr.value = false
+  try {
+    const res = await window.api.localPickImportFile()
+    if (res.canceled) return
+    if (res.ok) {
+      pasteOpen.value = false
+      preview.value = res
+      importName.value = res.suggestedName || '自定义词书'
+    } else {
+      statusErr.value = true
+      statusMsg.value = res.error || '文件解析失败'
+    }
+  } catch (err) {
+    statusErr.value = true
+    statusMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function parsePasted(): Promise<void> {
+  const clean = pasteText.value.trim()
+  if (!clean) return
+  busy.value = true
+  statusMsg.value = ''
+  statusErr.value = false
+  try {
+    const res = await window.api.localPreviewImport({
+      rawText: clean,
+      fileName: 'pasted.txt'
+    })
+    if (res.ok) {
+      preview.value = res
+      importName.value = importName.value.trim() || '自定义词单'
+    } else {
+      statusErr.value = true
+      statusMsg.value = res.error || '未能解析出有效单词'
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+async function confirmImport(): Promise<void> {
+  if (!preview.value) return
+  busy.value = true
+  statusMsg.value = ''
+  statusErr.value = false
+  try {
+    const res = await window.api.localImportWordbook({
+      filePath: preview.value.filePath,
+      rawText: preview.value.filePath ? undefined : pasteText.value,
+      fileName: preview.value.filePath ? undefined : 'pasted.txt',
+      name: importName.value.trim() || preview.value.suggestedName || '自定义词书',
+      desc: importDesc.value.trim()
+    })
+    if (res.ok && res.state) {
+      statusErr.value = false
+      statusMsg.value = `已导入「${res.book?.name}」（共 ${res.book?.count ?? 0} 词）并切换学习`
+      clearPreview()
+      pasteText.value = ''
+      pasteOpen.value = false
+      emit('imported', res.state)
+    } else {
+      statusErr.value = true
+      statusMsg.value = res.error || '导入失败'
+    }
+  } catch (err) {
+    statusErr.value = true
+    statusMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function exportBook(bookId: number): Promise<void> {
+  const res = await window.api.localExportWordbook(bookId)
+  if (res.ok && !res.canceled) {
+    statusErr.value = false
+    statusMsg.value = `已导出词书至：${res.path}`
+  } else if (!res.ok) {
+    statusErr.value = true
+    statusMsg.value = `导出失败：${res.error || '未知错误'}`
+  }
+}
+
+async function exportBackup(): Promise<void> {
+  const res = await window.api.localExportBackup()
+  if (res.ok && !res.canceled) {
+    statusErr.value = false
+    statusMsg.value = `已导出全部本地数据备份：${res.path}`
+  } else if (!res.ok) {
+    statusErr.value = true
+    statusMsg.value = `备份失败：${res.error || '未知错误'}`
+  }
+}
+
+function formatLabel(fmt: string): string {
+  return fmt.toUpperCase()
+}
+</script>
+
+<template>
+  <div class="space-y-3" data-panel="local-source">
+    <!-- Import Card -->
+    <Card class="space-y-2.5 p-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <FileUp class="h-3.5 w-3.5 text-primary" />
+            导入自定义词库
+          </h3>
+          <p class="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+            支持 TXT / CSV / TSV / JSON / JSONL（兼容开源词表）与 Anki .apkg，存入本机
+            SQLite（WAL），完全离线可用。
+          </p>
+        </div>
+        <Badge variant="success" class="shrink-0 text-[10px]">SQLite</Badge>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <Button
+          variant="default"
+          size="sm"
+          data-act="local-pick-file"
+          :disabled="busy"
+          @click="pickFile"
+        >
+          <FolderOpen class="h-3.5 w-3.5" />
+          选择本地文件
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          data-act="local-toggle-paste"
+          :disabled="busy"
+          @click="
+            () => {
+              pasteOpen = !pasteOpen
+              if (!pasteOpen) clearPreview()
+            }
+          "
+        >
+          <ClipboardPaste class="h-3.5 w-3.5" />
+          {{ pasteOpen ? '收起粘贴框' : '粘贴词表导入' }}
+        </Button>
+      </div>
+
+      <!-- Paste Area -->
+      <div v-if="pasteOpen && !preview" class="space-y-2 pt-1">
+        <textarea
+          v-model="pasteText"
+          rows="5"
+          spellcheck="false"
+          data-act="local-paste-textarea"
+          placeholder="每行一个词，支持以下写法：&#10;serendipity /ˌserənˈdɪpəti/ n. 机缘巧合&#10;ephemeral - adj. 短暂的；转瞬即逝的&#10;resilient&#9;adj. 有韧性的&#10;或直接粘贴 CSV / JSON 词表内容…"
+          class="lexis-scroll w-full resize-none rounded-lg border border-white/10 bg-black/25 px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground placeholder:text-muted-foreground/70 outline-none focus:border-primary/50"
+        />
+        <Button
+          variant="soft"
+          size="sm"
+          class="w-full"
+          data-act="local-parse-paste"
+          :disabled="busy || !pasteText.trim()"
+          @click="parsePasted"
+        >
+          解析并预览词表
+        </Button>
+      </div>
+
+      <!-- Preview & Confirm -->
+      <div
+        v-if="preview"
+        data-panel="local-import-preview"
+        class="space-y-2.5 rounded-xl border border-primary/30 bg-primary/[0.06] p-3"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <CheckCircle2 class="h-3.5 w-3.5 text-emerald-400" />
+            <span>已解析 {{ preview.totalCount }} 个单词</span>
+            <Badge variant="secondary" class="font-mono text-[9.5px]">
+              {{ formatLabel(preview.format || 'txt') }}
+            </Badge>
+          </div>
+          <Button variant="ghost" size="icon-sm" class="h-6 w-6" @click="clearPreview">
+            <X class="h-3.5 w-3.5" />
+          </Button>
+        </div>
+
+        <div class="space-y-1.5">
+          <Input
+            v-model="importName"
+            type="text"
+            data-act="local-import-name"
+            placeholder="给这本词书起个名字"
+            class="h-8 text-xs"
+          />
+          <Input
+            v-model="importDesc"
+            type="text"
+            placeholder="备注说明（可选）"
+            class="h-7 text-[11px]"
+          />
+        </div>
+
+        <div class="space-y-1 rounded-lg bg-black/25 p-2 text-[11px]">
+          <div class="text-[10px] text-muted-foreground">前 5 条解析预览：</div>
+          <div
+            v-for="(item, idx) in preview.sample || []"
+            :key="idx"
+            class="flex items-baseline gap-1.5 truncate"
+          >
+            <span class="font-semibold text-foreground">{{ item.w }}</span>
+            <span v-if="item.us" class="font-mono text-[10px] text-muted-foreground">
+              /{{ item.us }}/
+            </span>
+            <span class="truncate text-foreground/75">{{
+              item.meaning || '（无释义，可用 AI 精讲补全）'
+            }}</span>
+          </div>
+        </div>
+
+        <Button
+          variant="default"
+          size="sm"
+          class="w-full"
+          data-act="local-confirm-import"
+          :disabled="busy || !importName.trim()"
+          @click="confirmImport"
+        >
+          {{ busy ? '正在写入本地数据库…' : `确认导入 ${preview.totalCount} 词并开始学习` }}
+        </Button>
+      </div>
+
+      <p
+        v-if="statusMsg"
+        class="break-all text-[11px] leading-relaxed"
+        :class="statusErr ? 'text-rose-400' : 'text-emerald-400'"
+      >
+        {{ statusMsg }}
+      </p>
+    </Card>
+
+    <!-- Local Wordbook List -->
+    <Card class="space-y-2 p-3.5">
+      <div class="flex items-center justify-between">
+        <span class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <BookOpen class="h-3.5 w-3.5 text-primary" />
+          本机已导入词书（{{ books.length }}）
+        </span>
+        <Button
+          v-if="books.length"
+          variant="ghost"
+          size="xs"
+          class="h-6 px-2 text-[10.5px] text-muted-foreground hover:text-foreground"
+          @click="exportBackup"
+        >
+          <Download class="h-3 w-3" />
+          全库备份
+        </Button>
+      </div>
+
+      <div v-if="books.length" class="space-y-1.5">
+        <div
+          v-for="b in books"
+          :key="b.id"
+          class="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition-colors"
+          :class="
+            b.id === activeBook.bookId
+              ? 'border-primary/40 bg-primary/[0.08]'
+              : 'border-white/[0.06] bg-white/[0.03]'
+          "
+        >
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="truncate text-xs font-medium text-foreground">{{ b.name }}</span>
+              <Badge variant="outline" class="font-mono text-[9px] uppercase">
+                {{ b.sourceFormat }}
+              </Badge>
+            </div>
+            <div class="mt-0.5 font-mono text-[10px] text-muted-foreground">
+              共 {{ b.count }} 词{{ b.desc ? ` · ${b.desc}` : '' }}
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1 shrink-0">
+            <Badge v-if="b.id === activeBook.bookId" variant="success">在学</Badge>
+            <Button
+              v-else
+              variant="outline"
+              size="xs"
+              class="h-6 px-2 text-[10.5px]"
+              :data-local-switch="b.id"
+              @click="emit('switchBook', b.id)"
+            >
+              切换
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="h-6 w-6 text-muted-foreground hover:text-foreground"
+              title="导出该词书为 JSON"
+              @click="exportBook(b.id)"
+            >
+              <Download class="h-3 w-3" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="h-6 w-6 text-muted-foreground hover:text-rose-400"
+              title="删除该本地词书"
+              :data-local-delete="b.id"
+              @click="emit('deleteBook', b.id)"
+            >
+              <Trash2 class="h-3 w-3" />
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div
+        v-else
+        class="flex flex-col items-center gap-1.5 rounded-lg border border-dashed border-white/10 py-5 text-center"
+      >
+        <Database class="h-5 w-5 text-muted-foreground/70" />
+        <p class="text-xs text-muted-foreground">尚未导入本地词书</p>
+        <p class="text-[10.5px] text-muted-foreground/75">
+          点上方「选择本地文件」或「粘贴词表导入」即可免登录开背
+        </p>
+      </div>
+    </Card>
+  </div>
+</template>

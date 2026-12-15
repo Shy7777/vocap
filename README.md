@@ -8,7 +8,7 @@
 
 _An always-on-top transparent floating vocabulary capsule for macOS, Windows, and Linux with dynamic wordbook caching, Walkman subtitle mode, BYOK AI enhancement, custom TTS / Edge-TTS fallback, and customizable keybindings. Unofficial._
 
-> **非官方项目**：本项目为个人技术学习与桌面端 UI 交互实验项目，与「不背单词」及其运营方没有任何关联或授权。**仓库源码与发布包不内置任何词库、例句或音频素材**，使用前请先完整阅读文末[声明](#声明)。
+> **非官方项目**：本项目为个人技术学习与桌面端 UI 交互实验项目，与任何第三方学习平台、词典或服务运营方均无关联或授权。**仓库源码与发布包不内置任何词库、例句或音频素材**，使用前请先完整阅读文末[声明](#声明)。
 
 ---
 
@@ -49,6 +49,20 @@ _An always-on-top transparent floating vocabulary capsule for macOS, Windows, an
       <sub><b>移动端键位预设 & 自定义录制</b><br />一键切 Q/W/E/⌫ 方案，支持逐项按键录制与冲突检测</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/settings-local-source.png" alt="双底座切换与本地 SQLite 词库" width="260" /><br />
+      <sub><b>双底座切换 & 本地 SQLite 词库</b><br />免登录离线导入 TXT / CSV / JSONL / Anki .apkg</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/local-dashboard.png" alt="学习统计与 28 天打卡日历" width="260" /><br />
+      <sub><b>学习统计 & 28 天日历</b><br />云端/本地双模式签到、进度追踪与每日目标调整</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/local-overview.png" alt="学习轨迹概览与 SVG 趋势图" width="260" /><br />
+      <sub><b>学习轨迹概览</b><br />零依赖 SVG 周/月单词输入量柱状图与学习时长趋势</sub>
+    </td>
+  </tr>
 </table>
 
 <sub>注：以上界面截图均使用原创示例词条在离线演示模式下拍摄，不包含任何个人账号信息或第三方版权词典素材。</sub>
@@ -59,8 +73,9 @@ _An always-on-top transparent floating vocabulary capsule for macOS, Windows, an
 
 - **全透明自适应悬浮胶囊**：默认收起为屏幕角落的单行胶囊（自动贴合词条宽度），支持自由拖拽并记忆屏幕锚点（已修复 Windows 高 DPI 缩放拖拽漂移），可调节收起/展开透明度、悬停展开、鼠标穿透、老板键显隐、防截屏与空闲暂停。
 - **三模式学习卡 & 点词即查**：支持「浏览 / 回忆 / 四选一（含真实易混干扰项）」；展开卡内含释义、原声例句、高频词组与形近易混词，例句及 AI 文本中**点击任意英文词即可按需查词并播放英/美发音**。
-- **移动端键位预设 & 自定义快捷键**：内置「Vocap 默认（`1–4`）」与「不背单词移动端键位（`Q` 认识 / `W` 模糊 / `E` 不认识 / `⌫` 标熟 / `P` 发音 / `C` 收藏 / `S` 例句 / `Space` 看答案与下一词 / `Alt+Space` 上一词 / `J/K` 切卡片）」两套预设，并支持在设置页逐项点击按键录制、冲突检测与学习卡底部动态角标提示。
+- **移动端键位预设 & 自定义快捷键**：内置「Vocap 默认（`1–4`）」与「移动端 Q/W/E 键位（`Q` 认识 / `W` 模糊 / `E` 不认识 / `⌫` 标熟 / `P` 发音 / `C` 收藏 / `S` 例句 / `Space` 看答案与下一词 / `Alt+Space` 上一词 / `J/K` 切卡片）」两套预设，并支持在设置页逐项点击按键录制、冲突检测与学习卡底部动态角标提示。
 - **全站词书动态切换（含自制词书）**：仓库零内置静态词书；运行时按需从云端下载所选词书并缓存在本机用户目录，支持官方词书与个人自制词书一键切换，无章节词书自动按每 20 词虚拟分组。
+- **双底座一键切换（云端账号 ↔ 纯本地 SQLite 离线词库）**：支持免登录切换到纯本地离线模式，直接导入 `TXT / CSV / TSV / JSON / JSONL`（兼容开源词表）与 `Anki (.apkg)` 词库，通过 Electron 内置 `node:sqlite`（WAL 模式）零依赖持久化保存词条、学习进度与每日打卡/概览曲线；两套底座数据完全隔离，AI 精讲与 TTS 缓存跨底座共享。
 - **悬浮条随身听 & 听写 & 在学词书**：随身听支持基础（单词 + 逐字母拼读 + 释义）、进阶（单词 + 例句 + 慢速重播 + 译文）、速刷三模式及定时关闭、盲听黑胶动画，缩回悬浮条后仍后台续播并实时显示拼读高亮与单行字幕；听写支持随堂测与多选单元测（纯本地自测不上报）；在学词书支持五态筛选与检索。
 - **学习统计 & 概览趋势图**：内置连续签到、近 28 天打卡日历、每日目标调整、零依赖 SVG「单词输入量（周/月柱状图）」与「学习时长（周/月折线图）」及 JSON 数据导出。
 - **BYOK 本地 AI 增强层（可选）**：兼容 DeepSeek / OpenAI / Gemini / OpenRouter / 硅基流动 / 本地 Ollama（离线零费用），独立本地运行不破坏原同步；提供词条 AI 深度精讲与 15 秒微造句、今日词汇一键串词短文、全局快捷键剪贴板语境精讲 + 本地 AI 生词本（直通随身听/听写）以及概览 AI 学习复盘。
@@ -142,7 +157,7 @@ pnpm build:linux        # Linux x64 (.AppImage / .deb)
 仓库内置两套工作流：
 
 - [`.github/workflows/ci.yml`](.github/workflows/ci.yml)：`push` / `PR` 自动跑 `lint`、`typecheck` 与 `build`。
-- [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*` 标签（如 `git tag v1.1.0 && git push origin v1.1.0`）自动在 macOS / Windows / Linux 三个 runner 上并行构建全部 4 组架构安装包，生成 `SHA256SUMS.txt` 并发布 GitHub Release；也支持在 Actions 页面手动触发演练构建。
+- [`.github/workflows/release.yml`](.github/workflows/release.yml)：推送 `v*` 标签（如 `git tag v1.2.0 && git push origin v1.2.0`）自动在 macOS / Windows / Linux 三个 runner 上并行构建全部 4 组架构安装包，生成 `SHA256SUMS.txt` 并发布 GitHub Release；也支持在 Actions 页面手动触发演练构建。
 
 ---
 
@@ -162,7 +177,7 @@ pnpm build:linux        # Linux x64 (.AppImage / .deb)
 ### 1. 项目性质与非官方声明
 
 - 本项目仅用于个人技术学习、开源研究与桌面端 UI 交互实验，无商业化运营、不收费、不投放广告，不提供任何付费功能破解、会员权益解锁或访问权限绕过功能。
-- 本项目**与「不背单词」及其运营方无任何关联、合作或授权关系**，亦未获得其官方认可或背书。相关产品名称、商标、标识及其他知识产权均归各自权利人所有，仅为说明本项目的功能及兼容性而引用。
+- 本项目**与任何第三方学习平台、词典或软件服务提供方均无任何关联、合作或授权关系**，亦未获得其官方认可或背书。如涉及相关第三方产品名称、商标、标识及其他知识产权，均归各自权利人所有。
 - 词书与词条的数据解码逻辑均使用 TypeScript 独立重新实现，未引入官方客户端的原始二进制文件、脚本或静态资源。
 
 ### 2. 第三方内容与合理使用边界
@@ -207,7 +222,7 @@ pnpm build:linux        # Linux x64 (.AppImage / .deb)
 
 ### Disclaimer
 
-Vocap is an unofficial, non-commercial, open-source project intended for personal learning, technical research, and desktop UI experimentation. It is not affiliated with, endorsed by, or authorized by 「不背单词」 or its operator. No third-party wordbooks, dictionary content, or audio assets are bundled with the source code or release packages.
+Vocap is an unofficial, non-commercial, open-source project intended for personal learning, technical research, and desktop UI experimentation. It is not affiliated with, endorsed by, or authorized by any third-party vocabulary app, dictionary publisher, or online learning service. No third-party wordbooks, dictionary content, or audio assets are bundled with the source code or release packages.
 
 Users are solely responsible for complying with applicable laws, third-party terms of service, intellectual property rights, and applicable consent requirements, including those relating to AI and voice cloning. The software is provided **"AS IS"**, without warranty of any kind. To the fullest extent permitted by applicable law, the authors and contributors disclaim all liability arising from its use. The MIT License does not grant any rights to third-party content, trademarks, APIs, or model services.
 

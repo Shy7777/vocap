@@ -10,7 +10,7 @@ import type {
   StudyPlan,
   StudyPreferences
 } from '@shared/types'
-import { encodeDeviceInfo, generateUdid } from './sync'
+import { encodeDeviceInfo, generateUdid } from './providers/cloud/sync'
 
 export interface DeviceIdentity {
   udid: string
@@ -95,7 +95,8 @@ export const DEFAULT_KEYBINDINGS: Settings['keybindings'] = {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 8,
+  settingsVersion: 9,
+  dataSource: 'cloud',
   passThrough: false,
   hoverExpand: false,
   capsuleOpacity: 0.82,
@@ -267,8 +268,14 @@ export class VocapStore {
       this.settings.keybindings = { ...DEFAULT_KEYBINDINGS, ...(rawSettings.keybindings || {}) }
       migrated = true
     }
+    if (ver < 9) {
+      if (rawSettings.dataSource !== 'cloud' && rawSettings.dataSource !== 'local') {
+        this.settings.dataSource = 'cloud'
+      }
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 8
+      this.settings.settingsVersion = 9
       this.saveSettings()
     }
 

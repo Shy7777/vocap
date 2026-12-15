@@ -1,4 +1,4 @@
-// LangEasy Lexis (不背单词) v3 API client — verified against the live API.
+// Cloud v3 API client.
 import crypto from 'node:crypto'
 import type {
   DashboardData,

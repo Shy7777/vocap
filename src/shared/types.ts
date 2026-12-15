@@ -329,8 +329,58 @@ export interface StudyKeybindings {
   nextTab: string
 }
 
+export type DataSourceMode = 'cloud' | 'local'
+
+export interface ProviderCapabilities {
+  mode: DataSourceMode
+  hasAccount: boolean
+  canImportBook: boolean
+  hasCloudSync: boolean
+  hasRemoteCatalog: boolean
+}
+
+export interface LocalWordBookMeta {
+  id: number
+  code: string
+  name: string
+  desc: string
+  count: number
+  sourceFormat: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface ImportWordbookSampleItem {
+  w: string
+  us?: string
+  uk?: string
+  meaning?: string
+  example?: string
+  chapter?: string
+}
+
+export interface ImportWordbookPreview {
+  ok: boolean
+  canceled?: boolean
+  filePath?: string
+  suggestedName?: string
+  format?: 'txt' | 'csv' | 'tsv' | 'json' | 'apkg'
+  totalCount?: number
+  hasChapters?: boolean
+  sample?: ImportWordbookSampleItem[]
+  error?: string
+}
+
+export interface ImportWordbookResult {
+  ok: boolean
+  book?: LocalWordBookMeta
+  state?: AppState
+  error?: string
+}
+
 export interface Settings {
   settingsVersion?: number
+  dataSource: DataSourceMode
   passThrough: boolean
   hoverExpand: boolean
   capsuleOpacity: number
@@ -504,6 +554,7 @@ export interface CacheStats {
 
 export interface AppState {
   settings: Settings
+  capabilities: ProviderCapabilities
   progress: ProgressState
   session: SessionPublic | null
   plan: StudyPlan | null
@@ -512,6 +563,7 @@ export interface AppState {
   book: BookMeta
   words: WordItem[]
   chapters: ChapterItem[]
+  localBooks: LocalWordBookMeta[]
   cache: CacheStats
   collapsed?: boolean
   appVersion?: string
@@ -683,6 +735,39 @@ export interface LexisApi {
     skipCache?: boolean
   }) => Promise<TtsSpeakResult>
   ttsPrefetch: (params: { text: string; lang: TtsLang; rate?: number }) => void
+  // Pluggable Data Source & Local SQLite Provider
+  switchDataSource: (
+    mode: DataSourceMode
+  ) => Promise<{ ok: boolean; state?: AppState; error?: string }>
+  localPickImportFile: () => Promise<ImportWordbookPreview>
+  localPreviewImport: (params: {
+    filePath?: string
+    rawText?: string
+    fileName?: string
+  }) => Promise<ImportWordbookPreview>
+  localImportWordbook: (params: {
+    filePath?: string
+    rawText?: string
+    fileName?: string
+    name: string
+    desc?: string
+  }) => Promise<ImportWordbookResult>
+  localListWordbooks: () => Promise<LocalWordBookMeta[]>
+  localSwitchWordbook: (
+    bookId: number
+  ) => Promise<{ ok: boolean; state?: AppState; error?: string }>
+  localDeleteWordbook: (
+    bookId: number
+  ) => Promise<{ ok: boolean; state?: AppState; error?: string }>
+  localExportWordbook: (
+    bookId: number
+  ) => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>
+  localExportBackup: () => Promise<{
+    ok: boolean
+    canceled?: boolean
+    path?: string
+    error?: string
+  }>
   // Main -> renderer events (return unsubscribe function)
   onInit: (fn: (state: AppState) => void) => () => void
   onWordsUpdated: (fn: (patches: WordMetaPatch[]) => void) => () => void

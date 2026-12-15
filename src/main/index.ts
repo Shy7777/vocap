@@ -21,6 +21,7 @@ import type {
   AppState,
   CalendarDay,
   DashboardData,
+  DataSourceMode,
   OverviewData,
   RemoteWordBook,
   Settings,
@@ -28,7 +29,10 @@ import type {
   StudyPreferences,
   WordMark
 } from '@shared/types'
-import { VocapAssets } from './assets'
+import { VocapAssets } from './providers/cloud/assets'
+import { LexisClient } from './providers/cloud/sync'
+import { LocalVocabProvider } from './providers/local/localProvider'
+import { CLOUD_CAPABILITIES, LOCAL_CAPABILITIES } from './providers/types'
 import { DEFAULT_AI_CONFIG, DEFAULT_PROGRESS, DEFAULT_SETTINGS, VocapStore } from './store'
 import { VocapAiStore } from './aiStore'
 import { VocapAiClient } from './aiClient'
@@ -36,7 +40,6 @@ import { registerAiIpc } from './aiIpc'
 import { VocapTtsService } from './ttsService'
 import { registerTtsIpc } from './ttsIpc'
 import { buildOverviewExport } from './overview-export'
-import { LexisClient } from './sync'
 
 // Keep userData path consistent ('vocap') across platforms while displaying 'Vocap' in OS menus, Dock, and Force Quit
 const hasCustomUserData = process.argv.some((a) => a.startsWith('--user-data-dir'))
@@ -77,7 +80,12 @@ const store = new VocapStore()
 const aiStore = new VocapAiStore()
 const aiClient = new VocapAiClient()
 const ttsService = new VocapTtsService()
+const localProvider = new LocalVocabProvider()
 let assets: VocapAssets
+
+function isLocalMode(): boolean {
+  return store.settings.dataSource === 'local'
+}
 let cachedCatalog: RemoteWordBook[] = []
 let bootstrapPromise: Promise<void> | null = null
 
@@ -182,8 +190,27 @@ function send(channel: string, data: unknown): void {
 }
 
 function buildState(): AppState {
+  if (isLocalMode()) {
+    return {
+      settings: store.settings,
+      capabilities: LOCAL_CAPABILITIES,
+      progress: localProvider.getProgress(),
+      session: null,
+      plan: localProvider.getPlan(),
+      preferences: store.preferences,
+      dashboard: localProvider.getDashboardSnapshot(),
+      book: localProvider.getBookMeta(),
+      words: localProvider.getWords(),
+      chapters: localProvider.getChapters(),
+      localBooks: localProvider.getLocalBooks(),
+      cache: localProvider.getCacheStats(),
+      collapsed,
+      appVersion: app.getVersion()
+    }
+  }
   return {
     settings: store.settings,
+    capabilities: CLOUD_CAPABILITIES,
     progress: store.progress,
     session: store.getPublicSession(),
     plan: store.plan,
@@ -192,6 +219,7 @@ function buildState(): AppState {
     book: assets.getBookMeta(),
     words: assets.getWords(),
     chapters: assets.getChapters(),
+    localBooks: [],
     cache: assets.getCacheStats(),
     collapsed,
     appVersion: app.getVersion()
@@ -1092,18 +1120,20 @@ function createWindow(): void {
   win.webContents.on('did-finish-load', () => {
     send('init', buildState())
     send('collapsed', collapsed)
-    if (store.session) {
-      Promise.allSettled([
-        assets.hasLoadedBook() ? pullPlan() : syncAccountActiveBook(true),
-        pullDashboard()
-      ]).then(() => {
-        if (assets.hasLoadedBook()) {
-          prefetchActiveQueue(16)
-        }
-        send('init', buildState())
-      })
-    } else if (assets.hasLoadedBook()) {
-      prefetchActiveQueue(16)
+    if (!isLocalMode()) {
+      if (store.session) {
+        Promise.allSettled([
+          assets.hasLoadedBook() ? pullPlan() : syncAccountActiveBook(true),
+          pullDashboard()
+        ]).then(() => {
+          if (assets.hasLoadedBook()) {
+            prefetchActiveQueue(16)
+          }
+          send('init', buildState())
+        })
+      } else if (assets.hasLoadedBook()) {
+        prefetchActiveQueue(16)
+      }
     }
     if (store.settings.passThrough) {
       setIgnoreMouse(true)
@@ -1255,12 +1285,18 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
       }
     },
     { type: 'separator' },
-    {
-      label: '立即同步',
-      click: () => {
-        Promise.allSettled([pullPlan(), pullDashboard()]).then(() => send('init', buildState()))
-      }
-    }
+    ...(!isLocalMode()
+      ? [
+          {
+            label: '立即同步',
+            click: () => {
+              Promise.allSettled([pullPlan(), pullDashboard()]).then(() =>
+                send('init', buildState())
+              )
+            }
+          }
+        ]
+      : [])
   ]
 
   if (includeQuit) {
@@ -1397,9 +1433,14 @@ function registerCdnHeaderStrip(): void {
 // ---------------- IPC Handlers ----------------
 function registerIpc(): void {
   ipcMain.handle('get-state', () => buildState())
-  ipcMain.handle('get-detail', (_e, id: number) => assets.getDetail(id))
-  ipcMain.handle('lookup-word', (_e, word: string) =>
-    assets.lookupWord(word, async (words) => {
+  ipcMain.handle('get-detail', (_e, id: number) =>
+    isLocalMode() ? localProvider.getDetail(id) : assets.getDetail(id)
+  )
+  ipcMain.handle('lookup-word', (_e, word: string) => {
+    if (isLocalMode()) {
+      return localProvider.lookupWord(word)
+    }
+    return assets.lookupWord(word, async (words) => {
       // Use guest client for dictionary ZPK lookup so it works offline-of-login and never touches user session tokens
       const guest = new LexisClient({
         uid: '0',
@@ -1412,12 +1453,15 @@ function registerIpc(): void {
       }
       return r.zpks
     })
-  )
+  })
   ipcMain.handle('get-audio', (_e, { id, kind }: { id: number; kind: AccentType }) =>
-    assets.getAudioBase64(id, kind)
+    isLocalMode() ? localProvider.getAudioBase64(id, kind) : assets.getAudioBase64(id, kind)
   )
-  ipcMain.handle('get-alphabet', () => assets.getAlphabetBase64())
+  ipcMain.handle('get-alphabet', () =>
+    isLocalMode() ? localProvider.getAlphabetBase64() : assets.getAlphabetBase64()
+  )
   ipcMain.on('prefetch-words', (_e, ids: number[]) => {
+    if (isLocalMode()) return
     if (Array.isArray(ids) && ids.length) {
       assets.enqueuePrefetch(ids.slice(0, 40))
     }
@@ -1540,6 +1584,9 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('mark', (_e, { id, word, mark }: { id: number; word: string; mark: WordMark }) => {
+    if (isLocalMode()) {
+      return localProvider.markWord(id, word, mark)
+    }
     const key = String(id)
     store.progress.marks[key] = mark
     if (mark === 'known' || mark === 'familiar') {
@@ -1557,6 +1604,9 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('fav', (_e, { id, on }: { id: number; on: boolean }) => {
+    if (isLocalMode()) {
+      return localProvider.toggleFav(id, on)
+    }
     const key = String(id)
     if (on) {
       store.progress.favs[key] = true
@@ -1685,6 +1735,17 @@ function registerIpc(): void {
 
   ipcMain.handle('report-duration', async () => {
     try {
+      if (isLocalMode()) {
+        if (activeMs < 5000) return { ok: true, skipped: true }
+        const ms = activeMs
+        const since = activeSince || Date.now() - ms
+        const r = await localProvider.recordDuration(ms, since)
+        if (r.ok) {
+          activeMs = 0
+          activeSince = 0
+        }
+        return r
+      }
       if (!store.session || activeMs < 60000) {
         return { ok: true, skipped: true }
       }
@@ -1734,17 +1795,22 @@ function registerIpc(): void {
 
   ipcMain.handle('open-external', (_e, url: string) => shell.openExternal(url))
 
-  // Extended v3 IPC channels
-  ipcMain.handle('get-dashboard', () => pullDashboard())
-  ipcMain.handle('get-overview', (_e, opts?: { force?: boolean }) => pullOverview(!!opts?.force))
+  // Extended v3 & local-provider IPC channels
+  ipcMain.handle('get-dashboard', () =>
+    isLocalMode() ? localProvider.pullDashboard() : pullDashboard()
+  )
+  ipcMain.handle('get-overview', (_e, opts?: { force?: boolean }) =>
+    isLocalMode() ? localProvider.pullOverview(!!opts?.force) : pullOverview(!!opts?.force)
+  )
   ipcMain.handle('export-overview', async (): Promise<OverviewExportResult> => {
-    if (!store.session) return { ok: false, error: '未登录' }
+    const localMode = isLocalMode()
+    if (!localMode && !store.session) return { ok: false, error: '未登录' }
     try {
-      const r = await pullOverview(true)
+      const r = localMode ? await localProvider.pullOverview(true) : await pullOverview(true)
       if (!r.ok || !r.data) {
         return { ok: false, error: r.error || '获取概览数据失败' }
       }
-      const payload = buildOverviewExport(r.data, store.session.uid)
+      const payload = buildOverviewExport(r.data, localMode ? 'local' : store.session!.uid)
       const now = new Date()
       let filePath: string
       if (process.env.OVERVIEW_EXPORT_PATH) {
@@ -1775,9 +1841,12 @@ function registerIpc(): void {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })
-  ipcMain.handle('sign-in', () => doSignIn())
+  ipcMain.handle('sign-in', () => (isLocalMode() ? localProvider.signIn() : doSignIn()))
 
   ipcMain.handle('update-daily-learn', async (_e, dailyLearn: number) => {
+    if (isLocalMode()) {
+      return localProvider.updateDailyLearn(dailyLearn)
+    }
     const val = Math.max(5, Math.min(200, Math.round(dailyLearn)))
     const bookId = store.plan?.mainbook_id || store.progress.bookId || 0
     if (!store.session || !store.settings.cloudWriteSync || !bookId) {
@@ -1826,6 +1895,9 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('finish-daily-plan', async (_e, learnedToday: number) => {
+    if (isLocalMode()) {
+      return localProvider.finishDailyPlan(learnedToday)
+    }
     if (!store.session) return { ok: false, error: '未登录，仅保存在本地' }
     if (!store.settings.cloudWriteSync) return { ok: false, error: '已关闭云端写回同步' }
     try {
@@ -1861,7 +1933,7 @@ function registerIpc(): void {
   ipcMain.handle('save-preferences', async (_e, partial: Partial<StudyPreferences>) => {
     store.preferences = { ...store.preferences, ...partial }
     store.savePreferences()
-    if (!store.session || !store.settings.cloudWriteSync) {
+    if (isLocalMode() || !store.session || !store.settings.cloudWriteSync) {
       return { ok: true, preferences: store.preferences, synced: false }
     }
     try {
@@ -1903,6 +1975,149 @@ function registerIpc(): void {
       return switchToWordbook(book, true)
     }
   )
+
+  // Pluggable Data Source & Local SQLite Provider IPC
+  ipcMain.handle('switch-data-source', async (_e, mode: DataSourceMode) => {
+    const nextMode: DataSourceMode = mode === 'local' ? 'local' : 'cloud'
+    const prevLocal = isLocalMode()
+    if (activeMs > 5000) {
+      const since = activeSince || Date.now() - activeMs
+      if (prevLocal) {
+        await localProvider.recordDuration(activeMs, since)
+      } else if (store.session && store.settings.cloudWriteSync) {
+        void pushDuration(activeMs, since)
+      }
+      activeMs = 0
+      activeSince = 0
+    }
+    store.settings.dataSource = nextMode
+    store.saveSettings()
+    updateTrayMenu()
+    const st = buildState()
+    send('init', st)
+    return { ok: true, state: st }
+  })
+
+  ipcMain.handle('local-pick-import-file', async () => {
+    const opts: Electron.OpenDialogOptions = {
+      title: '选择要导入的词库文件',
+      buttonLabel: '解析预览',
+      properties: ['openFile'],
+      filters: [
+        { name: '支持的词库文件', extensions: ['txt', 'csv', 'tsv', 'json', 'jsonl', 'apkg'] },
+        { name: '所有文件', extensions: ['*'] }
+      ]
+    }
+    const res =
+      win && !win.isDestroyed()
+        ? await dialog.showOpenDialog(win, opts)
+        : await dialog.showOpenDialog(opts)
+    if (res.canceled || !res.filePaths?.length) {
+      return { ok: true, canceled: true }
+    }
+    return localProvider.previewImport({ filePath: res.filePaths[0] })
+  })
+
+  ipcMain.handle(
+    'local-preview-import',
+    (_e, params: { filePath?: string; rawText?: string; fileName?: string }) =>
+      localProvider.previewImport(params)
+  )
+
+  ipcMain.handle(
+    'local-import-wordbook',
+    (
+      _e,
+      params: {
+        filePath?: string
+        rawText?: string
+        fileName?: string
+        name: string
+        desc?: string
+      }
+    ) => {
+      const r = localProvider.importWordbook(params)
+      if (!r.ok) return { ok: false, error: r.error || '导入失败' }
+      if (store.settings.dataSource !== 'local') {
+        store.settings.dataSource = 'local'
+        store.saveSettings()
+        updateTrayMenu()
+      }
+      const st = buildState()
+      send('init', st)
+      return { ok: true, book: r.book, state: st }
+    }
+  )
+
+  ipcMain.handle('local-list-wordbooks', () => localProvider.getLocalBooks())
+
+  ipcMain.handle('local-switch-wordbook', (_e, bookId: number) => {
+    const r = localProvider.switchBook(bookId)
+    if (!r.ok) return { ok: false, error: r.error }
+    const st = buildState()
+    send('init', st)
+    return { ok: true, state: st }
+  })
+
+  ipcMain.handle('local-delete-wordbook', (_e, bookId: number) => {
+    const r = localProvider.deleteBook(bookId)
+    if (!r.ok) return { ok: false, error: r.error }
+    const st = buildState()
+    send('init', st)
+    return { ok: true, state: st }
+  })
+
+  ipcMain.handle('local-export-wordbook', async (_e, bookId: number) => {
+    try {
+      const payload = localProvider.exportBookPayload(bookId)
+      if (!payload) return { ok: false, error: '未找到该词书' }
+      const safeName = String(payload.name || 'wordbook').replace(/[\\/:*?"<>|]/g, '_')
+      const defaultPath = path.join(app.getPath('downloads'), `vocap-${safeName}.json`)
+      const opts: SaveDialogOptions = {
+        title: '导出本地词书 (JSON)',
+        buttonLabel: '导出',
+        defaultPath,
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+        properties: ['createDirectory', 'showOverwriteConfirmation']
+      }
+      const res =
+        win && !win.isDestroyed()
+          ? await dialog.showSaveDialog(win, opts)
+          : await dialog.showSaveDialog(opts)
+      if (res.canceled || !res.filePath) return { ok: true, canceled: true }
+      await fs.promises.writeFile(res.filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf-8')
+      return { ok: true, path: res.filePath }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  ipcMain.handle('local-export-backup', async () => {
+    try {
+      const payload = localProvider.exportBackupPayload()
+      const now = new Date()
+      const defaultPath = path.join(
+        app.getPath('downloads'),
+        `vocap-local-backup-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.json`
+      )
+      const opts: SaveDialogOptions = {
+        title: '备份全部本地词库与统计',
+        buttonLabel: '导出备份',
+        defaultPath,
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+        properties: ['createDirectory', 'showOverwriteConfirmation']
+      }
+      const res =
+        win && !win.isDestroyed()
+          ? await dialog.showSaveDialog(win, opts)
+          : await dialog.showSaveDialog(opts)
+      if (res.canceled || !res.filePath) return { ok: true, canceled: true }
+      await fs.promises.writeFile(res.filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf-8')
+      return { ok: true, path: res.filePath }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
 }
 
 // ---------------- App Lifecycle ----------------
@@ -2039,9 +2254,14 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   aiClient.abortAll()
   assets?.flushCaches()
-  if (store.session && store.settings.cloudWriteSync && activeMs > 5000) {
+  if (isLocalMode()) {
+    if (activeMs > 5000) {
+      void localProvider.recordDuration(activeMs, activeSince || Date.now() - activeMs)
+    }
+  } else if (store.session && store.settings.cloudWriteSync && activeMs > 5000) {
     void pushDuration(activeMs, activeSince || Date.now() - activeMs)
   }
+  localProvider.flush()
 })
 
 app.on('window-all-closed', () => {
