@@ -355,13 +355,14 @@ const stackMarkHints = computed(() =>
     <!-- Daily plan completed banner -->
     <div
       v-if="word && dailyCompleted && queueScope === 'daily'"
-      class="mx-4 mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1.5"
+      data-banner="daily-completed"
+      class="mx-4 mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1.5"
     >
-      <span class="flex items-center gap-1.5 text-[11px] font-medium text-emerald-200 truncate">
+      <span class="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-emerald-200">
         <CheckCheck class="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-        今日新学计划已完成（{{ learnedToday }} 词）
+        <span class="truncate">今日新学计划已完成（{{ learnedToday }} 词）</span>
       </span>
-      <div class="flex items-center gap-1 shrink-0">
+      <div class="ml-auto flex flex-wrap items-center gap-1 shrink-0">
         <Button
           variant="outline"
           size="xs"

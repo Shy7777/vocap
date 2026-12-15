@@ -123,7 +123,7 @@ const clozeParts = computed<Array<{ text: string; isTarget: boolean }>>(() => {
 
 const liveTypedDisplay = computed(() => {
   const n = typedLetters.value.length
-  if (!n) return '____'
+  if (!n) return ''
   let out = ''
   let seen = 0
   for (const s of slots.value) {
@@ -138,7 +138,7 @@ const liveTypedDisplay = computed(() => {
       break
     }
   }
-  return out || '____'
+  return out
 })
 
 const settlementSummary = computed(() => {
@@ -513,9 +513,9 @@ onUnmounted(() => {
             </strong>
             <span
               v-else-if="part.isTarget"
-              class="mx-0.5 inline-block border-b border-dashed border-primary/75 px-1 font-mono text-primary"
+              class="mx-0.5 inline-block min-w-[3.2em] border-b-[1.5px] border-dashed border-primary/75 px-1 text-center font-mono text-primary"
             >
-              {{ liveTypedDisplay }}
+              {{ liveTypedDisplay || '\u00a0' }}
             </span>
             <span v-else>{{ part.text }}</span>
           </template>
