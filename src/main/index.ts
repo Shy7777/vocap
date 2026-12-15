@@ -893,7 +893,9 @@ function loadAppIcon(): Electron.NativeImage {
 function keepTopmost(): void {
   if (!win || win.isDestroyed()) return
   if (process.platform === 'darwin') {
-    win.setAlwaysOnTop(true, 'screen-saver', 1)
+    // Layer 4 (floating + 1): sits above normal & fullscreen apps (0) and level-3 palettes,
+    // while staying below Dock (20), Spotlight (23), Menubar (24), menus (101), and screenshot overlays (1000+).
+    win.setAlwaysOnTop(true, 'floating', 1)
     if (win.setVisibleOnAllWorkspaces) {
       win.setVisibleOnAllWorkspaces(true, {
         visibleOnFullScreen: true,
@@ -901,7 +903,7 @@ function keepTopmost(): void {
       })
     }
   } else if (process.platform === 'win32') {
-    win.setAlwaysOnTop(true, 'pop-up-menu')
+    win.setAlwaysOnTop(true, 'floating')
   } else {
     win.setAlwaysOnTop(true, 'floating')
   }
@@ -913,6 +915,7 @@ function createWindow(): void {
   win = new BrowserWindow({
     ...bounds,
     ...(appIcon.isEmpty() ? {} : { icon: appIcon }),
+    ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
     show: false,
     frame: false,
     transparent: true,
@@ -941,14 +944,35 @@ function createWindow(): void {
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return
     const mod = process.platform === 'darwin' ? input.meta : input.control
-    if (!mod || input.alt || input.shift) return
+    if (!mod || input.alt) return
     const key = input.key.toLowerCase()
-    if (key === 'q') {
+    if (!input.shift && key === 'q') {
       event.preventDefault()
       quitAppCleanly()
-    } else if (key === ',') {
+    } else if (!input.shift && key === ',') {
       event.preventDefault()
       openSettingsView()
+    } else if (process.platform === 'darwin' && win && !win.isDestroyed()) {
+      // Non-activating macOS panel does not take over the top menu bar, so dispatch standard edit shortcuts directly
+      if (!input.shift && key === 'c') {
+        event.preventDefault()
+        win.webContents.copy()
+      } else if (!input.shift && key === 'v') {
+        event.preventDefault()
+        win.webContents.paste()
+      } else if (!input.shift && key === 'x') {
+        event.preventDefault()
+        win.webContents.cut()
+      } else if (!input.shift && key === 'a') {
+        event.preventDefault()
+        win.webContents.selectAll()
+      } else if (!input.shift && key === 'z') {
+        event.preventDefault()
+        win.webContents.undo()
+      } else if (input.shift && key === 'z') {
+        event.preventDefault()
+        win.webContents.redo()
+      }
     }
   })
 
@@ -1159,7 +1183,9 @@ function updateDockMenu(): void {
 function syncDockVisibility(): void {
   if (process.platform !== 'darwin' || !app.dock) return
   if (store.settings.showInDock !== false) {
-    void app.dock.show()
+    void app.dock.show().then(() => {
+      keepTopmost()
+    })
     if (!app.isPackaged) {
       const icon = loadAppIcon()
       if (!icon.isEmpty()) app.dock.setIcon(icon)
@@ -1167,6 +1193,7 @@ function syncDockVisibility(): void {
     updateDockMenu()
   } else {
     app.dock.hide()
+    keepTopmost()
   }
 }
 
@@ -1843,6 +1870,7 @@ app.whenReady().then(() => {
       win.hide()
     } else if (!wantHide && !hideByBoss && !win.isVisible()) {
       win.showInactive()
+      keepTopmost()
     }
     if (!store.settings.pauseWhenIdle) return
     try {
