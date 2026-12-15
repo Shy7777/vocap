@@ -18,6 +18,8 @@ import {
 import type {
   BookMeta,
   DashboardData,
+  LocalWordBookMeta,
+  ProviderCapabilities,
   RemoteWordBook,
   SessionPublic,
   SignInResult,
@@ -33,10 +35,12 @@ import { buildRecentCalendar, formatDurationMinutes } from '@renderer/utils/date
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
 
 const props = defineProps<{
+  capabilities: ProviderCapabilities
   session: SessionPublic | null
   plan: StudyPlan | null
   dashboard: DashboardData | null
   book: BookMeta
+  localBooks: LocalWordBookMeta[]
   learnedCount: number
   totalCount: number
   learnedToday: number
@@ -57,6 +61,8 @@ const emit = defineEmits<{
   finishDaily: []
   loadWordbooks: []
   switchBook: [book: RemoteWordBook]
+  switchLocalBook: [bookId: number]
+  openLocalImport: []
   openOverview: []
 }>()
 
@@ -89,6 +95,8 @@ watch(
   }
 )
 
+const isLocal = computed(() => props.capabilities.mode === 'local')
+const canAct = computed(() => isLocal.value || !!props.session)
 const dailyGoal = computed(() => props.plan?.mainbook_daily_learn || 10)
 const bookPct = computed(() =>
   props.totalCount ? Math.round((props.learnedCount / props.totalCount) * 100) : 0
@@ -158,6 +166,7 @@ function toggleCatalog(): void {
       </div>
       <div class="flex items-center gap-1">
         <Button
+          v-if="!isLocal"
           variant="ghost"
           size="icon-sm"
           :disabled="syncing"
@@ -195,16 +204,18 @@ function toggleCatalog(): void {
             :variant="signedInToday ? 'outline' : 'default'"
             size="sm"
             data-act="sign-in"
-            :disabled="signingIn || !session"
+            :disabled="signingIn || !canAct"
             @click="emit('signIn')"
           >
             <CheckCircle2 v-if="signedInToday" class="h-3.5 w-3.5 text-emerald-400" />
             <Sparkles v-else class="h-3.5 w-3.5" />
-            {{ signingIn ? '签到中…' : signedInToday ? '今日已签' : '立即签到' }}
+            {{
+              signingIn ? '签到中…' : signedInToday ? '今日已签' : isLocal ? '本地打卡' : '立即签到'
+            }}
           </Button>
         </div>
-        <p v-if="!session" class="mt-2 text-[11px] text-amber-300/80">
-          登录不背单词账号后，可一键签到并同步每日学习时长与日历。
+        <p v-if="!canAct" class="mt-2 text-[11px] text-amber-300/80">
+          登录云端账号后可一键签到，或切换至「纯本地词库」进行离线打卡统计。
         </p>
         <p v-else-if="lastSignIn?.message" class="mt-2 text-[11px] text-primary/90">
           {{ lastSignIn.message }}
@@ -367,19 +378,59 @@ function toggleCatalog(): void {
           <Button
             variant="outline"
             size="xs"
-            :disabled="!session"
-            title="调用 bb/studyplan/finish-daily 上报今日完成"
+            :disabled="!canAct"
+            :title="isLocal ? '记录今日完成打卡' : '上报今日完成'"
             @click="emit('finishDaily')"
           >
-            上报今日完成
+            {{ isLocal ? '标记今日完成' : '上报今日完成' }}
           </Button>
         </div>
       </Card>
 
       <Separator />
 
-      <!-- Current Book & Online Catalog Preview -->
-      <Card class="space-y-2.5 p-3">
+      <!-- Local Wordbooks Card (Local Mode) -->
+      <Card v-if="isLocal" class="space-y-2.5 p-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 text-xs font-medium text-foreground">
+              <Library class="h-3.5 w-3.5 text-primary" />
+              <span class="truncate">本地词书：{{ book.name }}</span>
+            </div>
+            <p class="mt-0.5 font-mono text-[10.5px] text-muted-foreground">
+              本机 SQLite · 共 {{ localBooks.length }} 本 · 当前 {{ book.count }} 词
+            </p>
+          </div>
+          <Button variant="soft" size="xs" @click="emit('openLocalImport')">管理 / 导入</Button>
+        </div>
+        <div v-if="localBooks.length > 1" class="space-y-1.5 pt-1">
+          <div
+            v-for="lb in localBooks"
+            :key="lb.id"
+            class="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-1.5"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-xs font-medium text-foreground/90">{{ lb.name }}</div>
+              <div class="font-mono text-[10px] text-muted-foreground">
+                {{ lb.sourceFormat.toUpperCase() }} · {{ lb.count }} 词
+              </div>
+            </div>
+            <Badge v-if="lb.id === book.bookId" variant="success">在学</Badge>
+            <Button
+              v-else
+              variant="outline"
+              size="xs"
+              class="h-6 px-2 text-[10.5px]"
+              @click="emit('switchLocalBook', lb.id)"
+            >
+              切换
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      <!-- Current Book & Online Catalog Preview (Cloud Mode) -->
+      <Card v-else class="space-y-2.5 p-3">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-1.5 text-xs font-medium text-foreground">

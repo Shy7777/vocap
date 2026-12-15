@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import type { AccentType, TtsConfig, TtsLang, WordItem } from '@shared/types'
+import type { AccentType, DataSourceMode, TtsConfig, TtsLang, WordItem } from '@shared/types'
 
 const base64Cache = new Map<string, string | null>()
 const alphabetCache = new Map<string, string | null>()
@@ -7,6 +7,7 @@ const remoteCache = new Map<string, string | null>()
 const ttsCache = new Map<string, string | null>()
 const playingKey = ref<string | null>(null)
 let currentTtsConfig: TtsConfig | null = null
+let currentDataSource: DataSourceMode = 'cloud'
 let activeAudio: HTMLAudioElement | null = null
 let activeUtterance: SpeechSynthesisUtterance | null = null
 let activeCancel: (() => void) | null = null
@@ -14,6 +15,10 @@ let genCounter = 0
 
 export function syncAudioTtsConfig(cfg?: TtsConfig | null): void {
   currentTtsConfig = cfg ? { ...cfg } : null
+}
+
+export function syncAudioDataSource(mode?: DataSourceMode): void {
+  currentDataSource = mode === 'local' ? 'local' : 'cloud'
 }
 
 function stopCurrent(): void {
@@ -207,6 +212,7 @@ function speakTtsPromise(
 }
 
 async function resolveWordBase64(word: WordItem, accent: AccentType): Promise<string | null> {
+  if (currentDataSource === 'local') return null
   const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
   if (word.id > 0) {
     const cacheKey = `${word.id}:${kind}`
@@ -254,7 +260,10 @@ export function useAudio() {
     const playId = `word:${word.id}:${kind}`
     stopCurrent()
     const myGen = genCounter
-    if (currentTtsConfig?.enabled && currentTtsConfig.overrideWordAudio) {
+    if (
+      currentTtsConfig?.enabled &&
+      (currentTtsConfig.overrideWordAudio || currentDataSource === 'local')
+    ) {
       const ok = await tryCustomTts(word.w, kind, 1, playId, false)
       if (ok || genCounter !== myGen) return
     }
@@ -280,7 +289,10 @@ export function useAudio() {
   ): Promise<boolean> {
     const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
     const myGen = genCounter
-    if (currentTtsConfig?.enabled && currentTtsConfig.overrideWordAudio) {
+    if (
+      currentTtsConfig?.enabled &&
+      (currentTtsConfig.overrideWordAudio || currentDataSource === 'local')
+    ) {
       const ok = await tryCustomTts(word.w, kind, rate, key, true)
       if (ok || genCounter !== myGen) return ok
     }
@@ -361,23 +373,28 @@ export function useAudio() {
     const clean = text.trim()
     if (!clean) return true
     const myGen = genCounter
-    if (currentTtsConfig?.enabled && currentTtsConfig.useForWalkmanZh) {
+    if (
+      currentTtsConfig?.enabled &&
+      (currentTtsConfig.useForWalkmanZh || currentDataSource === 'local')
+    ) {
       const ok = await tryCustomTts(clean, 'ZH', 1.0, key, true)
       if (ok || genCounter !== myGen) return ok
     }
-    const cacheKey = `${type}:${clean}`
-    try {
-      if (!ttsCache.has(cacheKey)) {
-        const b64 = await window.api.synthesizeTts(type, clean, word)
-        ttsCache.set(cacheKey, b64)
+    if (currentDataSource !== 'local') {
+      const cacheKey = `${type}:${clean}`
+      try {
+        if (!ttsCache.has(cacheKey)) {
+          const b64 = await window.api.synthesizeTts(type, clean, word)
+          ttsCache.set(cacheKey, b64)
+        }
+        if (genCounter !== myGen) return false
+        const b64 = ttsCache.get(cacheKey)
+        if (b64) {
+          return playDataAudio(b64, 1, key, true)
+        }
+      } catch {
+        // fall back to custom/Edge or native zh-CN TTS when guest/offline
       }
-      if (genCounter !== myGen) return false
-      const b64 = ttsCache.get(cacheKey)
-      if (b64) {
-        return playDataAudio(b64, 1, key, true)
-      }
-    } catch {
-      // fall back to custom/Edge or native zh-CN TTS when guest/offline
     }
     if (currentTtsConfig?.enabled && currentTtsConfig.useForPhrases) {
       const ok = await tryCustomTts(clean, 'ZH', 1.0, key, true)
@@ -465,22 +482,27 @@ export function useAudio() {
     const isSingleWord = clean.length <= 40 && !/[.!?。]/.test(clean) && !/\s/.test(clean)
 
     if (isSingleWord) {
-      if (currentTtsConfig?.enabled && currentTtsConfig.overrideWordAudio) {
+      if (
+        currentTtsConfig?.enabled &&
+        (currentTtsConfig.overrideWordAudio || currentDataSource === 'local')
+      ) {
         const ok = await tryCustomTts(clean, kind, 1, key, false)
         if (ok || genCounter !== myGen) return
       }
-      const b64 = await fetchCachedRemote(officialSpeechUrl(clean, kind))
-      if (genCounter !== myGen) return
-      if (b64) {
-        await playDataAudio(b64, 1, key, false)
-        return
-      }
-      for (const cand of stemCandidates(clean, lemma)) {
-        const candB64 = await fetchCachedRemote(officialSpeechUrl(cand, kind))
+      if (currentDataSource !== 'local') {
+        const b64 = await fetchCachedRemote(officialSpeechUrl(clean, kind))
         if (genCounter !== myGen) return
-        if (candB64) {
-          await playDataAudio(candB64, 1, key, false)
+        if (b64) {
+          await playDataAudio(b64, 1, key, false)
           return
+        }
+        for (const cand of stemCandidates(clean, lemma)) {
+          const candB64 = await fetchCachedRemote(officialSpeechUrl(cand, kind))
+          if (genCounter !== myGen) return
+          if (candB64) {
+            await playDataAudio(candB64, 1, key, false)
+            return
+          }
         }
       }
       if (
@@ -492,7 +514,12 @@ export function useAudio() {
       }
     } else {
       // Multi-word phrase or sentence
-      if (!isAiKey && clean.length <= 40 && !/[.!?。]/.test(clean)) {
+      if (
+        currentDataSource !== 'local' &&
+        !isAiKey &&
+        clean.length <= 40 &&
+        !/[.!?。]/.test(clean)
+      ) {
         const b64 = await fetchCachedRemote(officialSpeechUrl(clean, kind))
         if (genCounter !== myGen) return
         if (b64) {

@@ -16,6 +16,7 @@ import {
 import type {
   AiCoachReport,
   BookMeta,
+  DataSourceMode,
   OverviewData,
   OverviewDurationDay,
   OverviewLearnDay,
@@ -32,6 +33,7 @@ import AiMarkdownView from './AiMarkdownView.vue'
 
 const props = defineProps<{
   session: SessionPublic | null
+  dataSource?: DataSourceMode
   book?: BookMeta
   words?: WordItem[]
   progress?: ProgressState
@@ -124,6 +126,9 @@ function drillWeakInDictation(): void {
   if (!ids.length) return
   emit('openDictationIds', ids, `顽固词听写 (${ids.length} 词)`)
 }
+
+const isLocal = computed(() => props.dataSource === 'local')
+const hasOverviewAccess = computed(() => isLocal.value || !!props.session?.uid)
 
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -348,7 +353,7 @@ const durationSummaryLabel = computed(() => {
 const totalDurationNum = computed(() => data.value?.week.totalDurationNum ?? 0)
 
 async function fetchOverview(force = false): Promise<void> {
-  if (!props.session?.uid) {
+  if (!hasOverviewAccess.value) {
     data.value = null
     error.value = null
     return
@@ -379,20 +384,17 @@ async function fetchOverview(force = false): Promise<void> {
   }
 }
 
-watch(
-  () => props.session?.uid,
-  (uid) => {
-    if (uid) {
-      void fetchOverview(false)
-    } else {
-      data.value = null
-      error.value = null
-    }
+watch([() => props.session?.uid, () => props.dataSource], () => {
+  if (hasOverviewAccess.value) {
+    void fetchOverview(false)
+  } else {
+    data.value = null
+    error.value = null
   }
-)
+})
 
 onMounted(async () => {
-  if (props.session?.uid) {
+  if (hasOverviewAccess.value) {
     void fetchOverview(false)
   }
   if (props.aiEnabled) {
@@ -436,7 +438,7 @@ function handleBack(): void {
           variant="ghost"
           size="icon-sm"
           data-act="refresh-overview"
-          :disabled="!session || loading"
+          :disabled="!hasOverviewAccess || loading"
           title="刷新学习轨迹"
           @click="fetchOverview(true)"
         >
@@ -452,7 +454,7 @@ function handleBack(): void {
     <div class="lexis-scroll min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5">
       <!-- Unauthenticated empty state -->
       <Card
-        v-if="!session"
+        v-if="!hasOverviewAccess"
         data-state="overview-guest"
         class="flex flex-col items-center justify-center px-5 py-10 text-center"
       >
@@ -463,7 +465,7 @@ function handleBack(): void {
         </div>
         <p class="text-sm font-semibold text-foreground">登录后查看学习轨迹</p>
         <p class="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-          登录不背单词账号后，可同步近一周与近六个月的单词输入量和学习时长趋势图。
+          登录云端账号后，可同步近一周与近六个月的单词输入量和学习时长趋势图，或切换至「纯本地词库」离线统计。
         </p>
         <Button size="sm" class="mt-4" data-act="overview-goto-login" @click="emit('openSettings')">
           <LogIn class="h-3.5 w-3.5" />

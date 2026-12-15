@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Disc3, Film, Headphones, Pause, Play, SkipForward, Star } from '@lucide/vue'
-import type { AccentType, WordItem } from '@shared/types'
+import type { AccentType, DataSourceMode, WordItem } from '@shared/types'
 import { WALKMAN_MODE_META, type WalkmanController } from '@renderer/composables/useWalkman'
 
 const props = defineProps<{
   word: WordItem | null
   loggedIn: boolean
+  dataSource?: DataSourceMode
   accent: AccentType
   learnedCount: number
   totalCount: number
@@ -268,7 +269,13 @@ onUnmounted(() => {
         <span class="text-[12.5px]">{{ shortMeaning }}</span>
       </template>
       <span v-else class="text-xs">
-        {{ loggedIn ? '正在同步在学词书…' : 'Vocap · 点击登录同步词库' }}
+        {{
+          dataSource === 'local'
+            ? 'Vocap 本地模式 · 点击导入词书'
+            : loggedIn
+              ? '正在同步在学词书…'
+              : 'Vocap · 点击登录或导入词库'
+        }}
       </span>
       <div v-if="totalCount > 0" class="flex items-center gap-1.5">
         <Star v-if="fav" class="h-3.5 w-3.5" />
@@ -438,7 +445,13 @@ onUnmounted(() => {
         </span>
       </template>
       <span v-else class="flex-1 text-xs text-muted-foreground">
-        {{ loggedIn ? '正在同步在学词书…' : 'Vocap · 点击登录同步词库' }}
+        {{
+          dataSource === 'local'
+            ? 'Vocap 本地模式 · 点击导入词书'
+            : loggedIn
+              ? '正在同步在学词书…'
+              : 'Vocap · 点击登录或导入词库'
+        }}
       </span>
 
       <div v-if="totalCount > 0" class="flex items-center gap-1.5 shrink-0">

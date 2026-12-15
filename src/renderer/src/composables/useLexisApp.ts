@@ -1,6 +1,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import type {
   AppState,
+  DataSourceMode,
   DetailTab,
   QueueScope,
   RemoteWordBook,
@@ -14,7 +15,7 @@ import type {
   WordMark,
   WordMetaPatch
 } from '@shared/types'
-import { syncAudioTtsConfig, useAudio } from './useAudio'
+import { syncAudioDataSource, syncAudioTtsConfig, useAudio } from './useAudio'
 import { useWalkman } from './useWalkman'
 import {
   eventToKeyToken,
@@ -700,8 +701,78 @@ export function useLexisApp() {
     }
   }
 
+  function clearDetailCache(): void {
+    for (const k of Object.keys(detailMap)) {
+      delete detailMap[Number(k)]
+    }
+    for (const k of Object.keys(detailLoading)) {
+      delete detailLoading[Number(k)]
+    }
+  }
+
+  function applyStateSnapshot(next: AppState, preserveCurrent = false): void {
+    const prevMode = state.value?.settings.dataSource
+    const prevBookKey = `${state.value?.book.book}:${state.value?.book.bookId}`
+    const nextBookKey = `${next.book.book}:${next.book.bookId}`
+    if (prevMode !== next.settings.dataSource || prevBookKey !== nextBookKey) {
+      clearDetailCache()
+      extraDailyBonus.value = 0
+    }
+    state.value = next
+    if (typeof next.collapsed === 'boolean') {
+      collapsed.value = next.collapsed
+    }
+    rebuildQueue(preserveCurrent)
+    if (next.capabilities.hasRemoteCatalog) {
+      prefetchUpcoming(8)
+    }
+  }
+
+  async function switchDataSource(mode: DataSourceMode): Promise<boolean> {
+    if (walkman.isPlaying.value) walkman.stopAndExit()
+    audio.stop()
+    const res = await window.api.switchDataSource(mode)
+    if (res.ok && res.state) {
+      applyStateSnapshot(res.state, false)
+      showToast(
+        mode === 'local' ? '已切换至「纯本地离线词库」底座' : '已切换至「云端账号同步」底座',
+        'success'
+      )
+      return true
+    }
+    showToast(`切换底座失败：${res.error || '请重试'}`, 'error')
+    return false
+  }
+
+  async function switchLocalWordbook(bookId: number): Promise<boolean> {
+    const res = await window.api.localSwitchWordbook(bookId)
+    if (res.ok && res.state) {
+      applyStateSnapshot(res.state, false)
+      showToast(`已切换本地词书：${res.state.book.name}（${res.state.words.length} 词）`, 'success')
+      return true
+    }
+    showToast(`切换失败：${res.error || '请重试'}`, 'error')
+    return false
+  }
+
+  async function deleteLocalWordbook(bookId: number): Promise<boolean> {
+    const res = await window.api.localDeleteWordbook(bookId)
+    if (res.ok && res.state) {
+      applyStateSnapshot(res.state, false)
+      showToast('已删除该本地词书')
+      return true
+    }
+    showToast(`删除失败：${res.error || '请重试'}`, 'error')
+    return false
+  }
+
+  function applyImportedState(next: AppState): void {
+    applyStateSnapshot(next, false)
+  }
+
   async function refreshDashboard(): Promise<void> {
-    if (!state.value?.session) return
+    if (!state.value) return
+    if (state.value.capabilities.hasAccount && !state.value.session) return
     const r = await window.api.getDashboard()
     if (r.ok && r.data && state.value) {
       state.value.dashboard = r.data
@@ -838,13 +909,20 @@ export function useLexisApp() {
     }
   }
 
-  // Keep audio engine synced with latest custom TTS settings
+  // Keep audio engine synced with latest custom TTS settings & active data source
   watch(
     () => state.value?.settings.tts,
     (tts) => {
       syncAudioTtsConfig(tts)
     },
     { immediate: true, deep: true }
+  )
+  watch(
+    () => state.value?.settings.dataSource,
+    (mode) => {
+      syncAudioDataSource(mode)
+    },
+    { immediate: true }
   )
 
   // Keep main process informed when a drawer overlay is open so hover won't auto-collapse
@@ -1035,12 +1113,7 @@ export function useLexisApp() {
 
   onMounted(async () => {
     offInit = window.api.onInit((st) => {
-      state.value = st
-      if (typeof st.collapsed === 'boolean') {
-        collapsed.value = st.collapsed
-      }
-      rebuildQueue(true)
-      prefetchUpcoming(8)
+      applyStateSnapshot(st, true)
     })
     offWordsUpdated = window.api.onWordsUpdated((patches) => {
       applyWordPatches(patches)
@@ -1101,9 +1174,10 @@ export function useLexisApp() {
       }
     }, 1000)
 
-    // Duration report every 5 minutes
+    // Duration report every 5 minutes (cloud when logged in, local always)
     durationTimer = setInterval(() => {
-      if (!state.value?.session) return
+      if (!state.value) return
+      if (state.value.capabilities.hasAccount && !state.value.session) return
       const now = Date.now()
       if (now - sessionStart > 60000) {
         void window.api.reportDuration(sessionStart, now).catch(() => {})
@@ -1201,6 +1275,10 @@ export function useLexisApp() {
     savePreferences,
     loadWordbooks,
     switchWordbook,
+    switchDataSource,
+    switchLocalWordbook,
+    deleteLocalWordbook,
+    applyImportedState,
     logout,
     onLoginSuccess
   }
