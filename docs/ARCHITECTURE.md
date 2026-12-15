@@ -6,7 +6,7 @@
   - macOS：层级 `screen-saver`，开启全空间与全屏应用上方可见（`setVisibleOnAllWorkspaces`），使用单色模板托盘图标。
   - Windows：层级 `pop-up-menu`，使用彩色 20×20 托盘图标。
   - Linux：启用 `--enable-transparent-visuals`，层级 `floating`，使用彩色 20×20 托盘图标。
-- **尺寸**：收起胶囊自适应宽度（`210–640 × 46`），展开学习卡 `420 × 640`，默认锚定在主屏右下角（边距 `18px`）。
+- **尺寸**：收起胶囊自适应宽度（`210–640 × 46`），展开学习卡默认 `420 × 640` 并支持四边与四角自由拖拽缩放（`390×500 ~ 860×980`，自动记忆尺寸，双击边框或 `⌘⇧L` 恢复默认尺寸与位置），默认锚定在主屏右下角（边距 `18px`）。
 - **展开 / 收起与拖拽**：关闭悬停展开时点击展开、按住直接拖动并记忆屏幕锚点；开启悬停展开或鼠标穿透时由主进程轮询鼠标位置驱动。按 `⌘⇧L` / `Ctrl+Shift+L` 复位默认位置。
 - **安全与权限**：
   - `contextIsolation: true`、`nodeIntegration: false`。
@@ -32,13 +32,16 @@
 
 - 状态与词书：`getState`, `getWordbooks`, `switchWordbook`, `prefetchWords`
 - 词条与音频：`getDetail`, `lookupWord`, `getAudio`, `getAlphabet`, `fetchRemoteAudio`, `synthesizeTts`
-- 窗口控制：`setCollapsed`, `wantMouse`, `settingsOpen`, `walkmanState`, `setDragging`, `fitCapsuleWidth`, `getBounds`, `moveWindow`, `resize`, `resetPosition`, `toggleBoss`, `quitApp`, `showContextMenu`, `openExternal`
+- 窗口控制：`setCollapsed`, `wantMouse`, `settingsOpen`, `walkmanState`, `setDragging`, `fitCapsuleWidth`, `getBounds`, `moveWindow`, `setWindowBounds`, `resize`, `resetPosition`, `toggleBoss`, `quitApp`, `showContextMenu`, `openExternal`
 - 学习与设置：`mark`, `fav`, `saveSettings`, `savePreferences`
 - 同步与统计：`loginSend`, `loginVerify`, `logout`, `syncPull`, `reportDuration`, `getDashboard`, `getOverview`, `exportOverview`, `signIn`, `updateDailyLearn`, `finishDailyPlan`
 - AI 增强层（BYOK）：`aiGetStatus`, `aiSetApiKey`, `aiTestConnection`, `aiClearCache`, `aiAbort`, `aiGetWordNote`, `aiGenerateWordNote`, `aiReviewSentence`, `aiSaveWordSentence`, `aiDeleteWordSentence`, `aiListStories`, `aiDeleteStory`, `aiGenerateStory`, `aiContextLookup`, `aiListNotebook`, `aiAddNotebook`, `aiRemoveNotebook`, `aiGetCoachReport`, `aiGenerateCoachReport`
 - 自定义 TTS 与 Edge-TTS：`ttsGetStatus`, `ttsSetApiKey`, `ttsClearCache`, `ttsSynthesize`, `ttsPrefetch`
-- 双底座与本地 SQLite 词库：`switchDataSource`, `localPickImportFile`, `localPreviewImport`, `localImportWordbook`, `localListWordbooks`, `localSwitchWordbook`, `localDeleteWordbook`, `localExportWordbook`, `localExportBackup`
-- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onSelectSkin`, `onAiStream`, `onOpenAiLookup`
+- 双底座与本地 SQLite 词库：`switchDataSource`, `localPickImportFile`, `localPreviewImport`, `localImportWordbook`, `localListWordbooks`, `localSwitchWordbook`, `localDeleteWordbook`, `localExportWordbook`, `localExportBackup`, `localImportBackup`, `localGetOpenCatalog`, `localDownloadOpenBook`, `localEnrichBookEcdict`, `localAddWord`
+- 本地跨设备同步：`localSyncGetStatus`, `localSyncSetPassword`, `localSyncPickFolder`, `localSyncTestWebdav`, `localSyncNow`
+- 更新检测与 PDF 导出：`appCheckUpdate`, `exportDictationPdf`
+- 通用查词与离线 ECDICT：`dictGetStatus`, `dictDownloadEcdict`, `dictCancelEcdict`, `dictImportEcdictFile`, `dictRemoveEcdict`
+- 主进程事件（返回取消订阅函数）：`onInit`, `onWordsUpdated`, `onCollapsed`, `onPause`, `onWalkmanCmd`, `onOpenSettings`, `onSelectSkin`, `onAiStream`, `onOpenAiLookup`, `onDictProgress`
 
 ## 4. AI 本地增强层隔离设计
 
@@ -57,13 +60,14 @@
 - **目录物理隔离**：
   - `src/main/providers/types.ts`：定义统一 `VocabProvider` 接口与 `ProviderCapabilities` 能力位。
   - `src/main/providers/cloud/`：收口全部云端同步与解码模块（`sync.ts`、`bookLoader.ts`、`assets.ts`），与本地底座零耦合。
-  - `src/main/providers/local/`：纯本地离线底座（`localDb.ts` 基于 `node:sqlite` + WAL、`importer.ts` 多格式解析器、`localProvider.ts`），独立落盘在 `userData/local/vocap.db`。
+  - `src/main/providers/local/`：纯本地离线底座（`localDb.ts` 基于 `node:sqlite` + WAL、`importer.ts` 多格式解析器、`openCatalog.ts` 社区开源词书按需拉取目录、`localSync.ts` WebDAV / 同步文件夹双向合并引擎、`localProvider.ts`），独立落盘在 `userData/local/vocap.db`，WebDAV 密码经 `safeStorage` 加密保存在 `webdav-secret.enc`（`0600`），并内置共享的零依赖 `src/shared/fsrs.ts`（FSRS-5 间隔重复引擎），主进程持久化计算与渲染层按钮实时预告复用同一套算法。
+- **辅助主进程服务**：`src/main/updateService.ts`（12 小时缓存静默检查 GitHub Releases）与 `src/main/pdfExport.ts`（使用 Electron 内置离屏 `BrowserWindow.webContents.printToPDF` 生成零依赖 A4 默写纸 PDF）。
 - **数据隔离与跨底座复用**：云端与本地的词书、学习进度与每日统计完全隔离存储；AI 精讲（`userData/ai/`）与 TTS 音频缓存（`userData/cache/tts/`）天然跨底座共享。
 
 ## 7. 本地皮肤
 
 `src/shared/skins.ts` 定义皮肤选项。设置页和原生菜单共用 `saveSettings`，只更新本机 `settings.json` 的 `skin` 字段。缺失或未知值按 `default` 处理。菜单通过 `onSelectSkin` 通知渲染层，避免重新初始化学习队列。
 
-渲染层将 `data-skin` 设在文档根节点，让挂载到 `body` 的下拉菜单同步换肤。钉钉皮肤使用 `assets/dingtalk.css` 和浅色原生菜单，切回默认时恢复系统菜单配色。
+渲染层将 `data-skin` 设在文档根节点并同步切换 `.dark` 类，同时将 `--lexis-capsule-alpha` / `--lexis-card-alpha` 同步到 `:root`，让三套皮肤的胶囊、卡片与挂载到 `body` 的下拉菜单都能实时响应换肤与透明度调节。浅色清透皮肤使用 `assets/light.css`（保留圆润浮窗布局与琥珀色主调），钉钉浅色皮肤使用 `assets/dingtalk.css`（L 型顶栏+侧栏布局与钉钉蓝主调）；两款浅色皮肤均启用浅色原生菜单，切回默认时恢复系统深色菜单配色。
 
 在有图形桌面的环境中运行 `pnpm test:skins`，可用临时用户目录验证旧配置、切换、重启及恢复默认。

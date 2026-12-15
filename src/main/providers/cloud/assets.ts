@@ -14,6 +14,7 @@ import type {
   WordSense
 } from '@shared/types'
 import { downloadAndParseWordbook, fetchAndDecodeZpk, type ParsedWordbook } from './bookLoader'
+import { buildLookupCandidates, cleanLookupQuery } from '../../dictService'
 
 interface CachedMetaEntry {
   us: string
@@ -31,39 +32,6 @@ export interface ZpkLookupEntry {
 }
 
 export type ZpkWordResolver = (words: string[]) => Promise<ZpkLookupEntry[]>
-
-function buildLookupCandidates(low: string): string[] {
-  const out: string[] = [low]
-  const push = (w: string): void => {
-    const c = w.trim().toLowerCase()
-    if (c && c.length >= 2 && !out.includes(c)) out.push(c)
-  }
-  if (low.endsWith('ies') && low.length > 4) push(`${low.slice(0, -3)}y`)
-  if (low.endsWith('ied') && low.length > 4) push(`${low.slice(0, -3)}y`)
-  if (low.endsWith('es') && low.length > 3) {
-    push(low.slice(0, -2))
-    push(low.slice(0, -1))
-  } else if (low.endsWith('s') && low.length > 3) {
-    push(low.slice(0, -1))
-  }
-  if (low.endsWith('ed') && low.length > 4) {
-    push(low.slice(0, -1))
-    const base = low.slice(0, -2)
-    push(base)
-    if (base.length >= 3 && base[base.length - 1] === base[base.length - 2]) {
-      push(base.slice(0, -1))
-    }
-  }
-  if (low.endsWith('ing') && low.length > 5) {
-    const base = low.slice(0, -3)
-    push(base)
-    push(`${base}e`)
-    if (base.length >= 3 && base[base.length - 1] === base[base.length - 2]) {
-      push(base.slice(0, -1))
-    }
-  }
-  return out.slice(0, 6)
-}
 
 export class VocapAssets {
   private cacheRoot: string
@@ -440,28 +408,31 @@ export class VocapAssets {
     rawWord: string,
     resolveZpks?: ZpkWordResolver
   ): Promise<DictLookupResult | null> {
-    const q = String(rawWord || '')
-      .trim()
-      .replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '')
+    const q = cleanLookupQuery(rawWord)
     if (!q) return null
     const low = q.toLowerCase()
-    const candidates = buildLookupCandidates(low)
+    const candidates = buildLookupCandidates(q)
 
-    // 1. Active wordbook exact or stem match
+    // 1. Active wordbook exact, dot-abbreviation, or stem match
     for (const cand of candidates) {
-      const inBook = this.activeBook.words.find((w) => w.w.toLowerCase() === cand)
+      const inBook = this.activeBook.words.find((w) => {
+        const wl = w.w.toLowerCase()
+        return wl === cand || wl.replace(/\.$/, '') === cand
+      })
       if (!inBook) continue
       if (!inBook.senses?.length) {
         await this.getDetail(inBook.id)
       }
       if (inBook.senses?.length) {
+        const wLow = inBook.w.toLowerCase()
         return {
           query: q,
           word: inBook.w,
-          lemma: cand !== low ? inBook.w.toLowerCase() : undefined,
+          lemma: wLow !== low && wLow !== `${low}.` ? wLow : undefined,
           us: inBook.us,
           uk: inBook.uk,
-          senses: inBook.senses
+          senses: inBook.senses,
+          source: 'book'
         }
       }
     }
@@ -522,10 +493,11 @@ export class VocapAssets {
       const result: DictLookupResult = {
         query: q,
         word: picked.word,
-        lemma: pickedLower !== low ? pickedLower : undefined,
+        lemma: pickedLower !== low && pickedLower !== `${low}.` ? pickedLower : undefined,
         us: decoded.detail.us || '',
         uk: decoded.detail.uk || '',
-        senses
+        senses,
+        source: 'cloud'
       }
       this.dictCache[pickedLower] = { ...result, query: picked.word, lemma: undefined }
       if (pickedLower !== low) {

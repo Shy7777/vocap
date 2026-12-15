@@ -3,6 +3,7 @@ import type {
   AppState,
   DataSourceMode,
   DetailTab,
+  FsrsPreviewMap,
   QueueScope,
   RemoteWordBook,
   Settings,
@@ -15,6 +16,12 @@ import type {
   WordMark,
   WordMetaPatch
 } from '@shared/types'
+import {
+  computeFsrsBookStats,
+  isRecordDueForReview,
+  previewFsrsButtons,
+  type FsrsBookStats
+} from '@shared/fsrs'
 import { syncAudioDataSource, syncAudioTtsConfig, useAudio } from './useAudio'
 import { useWalkman } from './useWalkman'
 import {
@@ -176,7 +183,8 @@ export function useLexisApp() {
     const learned = state.value?.progress.learned || {}
     let count = 0
     for (const w of state.value?.words || []) {
-      if (learned[String(w.id)]) count++
+      const rec = learned[String(w.id)]
+      if (rec && rec.at > 0) count++
     }
     return count
   })
@@ -199,10 +207,52 @@ export function useLexisApp() {
     return count
   })
 
+  const isLocalMode = computed(() => state.value?.capabilities?.mode === 'local')
+
+  const dueReviewIds = computed<number[]>(() => {
+    if (!state.value || !isLocalMode.value) return []
+    const learned = state.value.progress.learned || {}
+    const now = Date.now()
+    const dueWords = state.value.words.filter((w) =>
+      isRecordDueForReview(learned[String(w.id)], now)
+    )
+    // Prioritize in-progress Learning/Relearning cards first, then most overdue reviews
+    dueWords.sort((a, b) => {
+      const fa = learned[String(a.id)]?.fsrs
+      const fb = learned[String(b.id)]?.fsrs
+      const pa = fa && (fa.state === 1 || fa.state === 3) ? 0 : 1
+      const pb = fb && (fb.state === 1 || fb.state === 3) ? 0 : 1
+      if (pa !== pb) return pa - pb
+      return (fa?.dueAt || 0) - (fb?.dueAt || 0)
+    })
+    return dueWords.map((w) => w.id)
+  })
+
+  const dueReviewCount = computed(() => dueReviewIds.value.length)
+
+  const fsrsStats = computed<FsrsBookStats>(() => {
+    if (!state.value || !isLocalMode.value) {
+      return { dueCount: 0, learningCount: 0, reviewCount: 0, masteredCount: 0, avgDifficulty: 0 }
+    }
+    return computeFsrsBookStats(
+      state.value.words.map((w) => w.id),
+      state.value.progress.learned || {}
+    )
+  })
+
+  const currentFsrsPreview = computed<FsrsPreviewMap | null>(() => {
+    if (!state.value || !isLocalMode.value || !currentWord.value) return null
+    const rec = state.value.progress.learned?.[String(currentWord.value.id)]
+    return previewFsrsButtons(rec?.fsrs, state.value.settings.fsrsRetention)
+  })
+
   const dailyRemaining = computed(() => {
     const words = state.value?.words || []
     const learned = state.value?.progress.learned || {}
-    const unlearned = words.filter((w) => !learned[String(w.id)])
+    const unlearned = words.filter((w) => {
+      const rec = learned[String(w.id)]
+      return !rec || rec.at === 0
+    })
     return Math.min(unlearned.length, Math.max(dailyTarget.value - learnedTodayCount.value, 0))
   })
 
@@ -297,6 +347,46 @@ export function useLexisApp() {
       nextIds = starred.length ? starred.map((w) => w.id) : words.map((w) => w.id)
     } else if (queueScope.value === 'all') {
       nextIds = words.map((w) => w.id)
+    } else if (isLocalMode.value) {
+      const dueIds = dueReviewIds.value
+      const dueSet = new Set(dueIds)
+      const remaining = dailyRemaining.value
+      const newIds =
+        remaining > 0
+          ? words
+              .filter((w) => {
+                if (dueSet.has(w.id)) return false
+                const rec = learned[String(w.id)]
+                return !rec || rec.at === 0
+              })
+              .slice(0, remaining)
+              .map((w) => w.id)
+          : []
+
+      if (dueIds.length > 0 || newIds.length > 0) {
+        const order = state.value.settings.fsrsQueueOrder || 'mix'
+        if (order === 'review-first') {
+          nextIds = [...dueIds, ...newIds]
+        } else if (order === 'new-first') {
+          nextIds = [...newIds, ...dueIds]
+        } else {
+          // Interleave smoothly (2 due reviews : 1 new word) to keep recall engaging
+          nextIds = []
+          let ri = 0
+          let ni = 0
+          while (ri < dueIds.length || ni < newIds.length) {
+            if (ri < dueIds.length) nextIds.push(dueIds[ri++])
+            if (ri < dueIds.length) nextIds.push(dueIds[ri++])
+            if (ni < newIds.length) nextIds.push(newIds[ni++])
+          }
+        }
+      } else {
+        dailyCompleted.value = words.length > 0
+        const learnedWords = words
+          .filter((w) => (learned[String(w.id)]?.at || 0) > 0)
+          .sort((a, b) => (learned[String(b.id)]?.at || 0) - (learned[String(a.id)]?.at || 0))
+        nextIds = learnedWords.length ? learnedWords.map((w) => w.id) : words.map((w) => w.id)
+      }
     } else {
       const remaining = dailyRemaining.value
       const unlearned = words.filter((w) => !learned[String(w.id)])
@@ -446,6 +536,61 @@ export function useLexisApp() {
     if (!w || !state.value) return
     const res = await window.api.mark(w.id, w.w, mark)
     state.value.progress = res.progress
+
+    if (isLocalMode.value) {
+      const graduated = res.graduated ?? (mark === 'known' || mark === 'familiar')
+      const label = res.intervalLabel || ''
+      const markTitle =
+        mark === 'known'
+          ? '熟'
+          : mark === 'familiar'
+            ? '认识'
+            : mark === 'fuzzy'
+              ? '模糊'
+              : '不认识'
+      if (graduated) {
+        showToast(
+          label ? `已标记「${markTitle}」· FSRS ${label}后复习` : `已标记「${markTitle}」`,
+          'success'
+        )
+        if (queueScope.value === 'daily') {
+          const remaining = queue.value.filter((id) => id !== w.id)
+          if (remaining.length > 0) {
+            queue.value = remaining
+            idx.value = idx.value % remaining.length
+            revealed.value = false
+            quiz.value = null
+            return
+          }
+          dailyCompleted.value = true
+          showToast('今日复习与新学计划已完成！', 'success')
+          rebuildQueue(false)
+          return
+        }
+        nextWord(false)
+        return
+      }
+
+      // Intra-session short-term consolidation (re-insert N cards ahead)
+      const gap = res.requeueGap || (mark === 'unknown' ? 3 : 6)
+      showToast(
+        mark === 'fuzzy' ? `标记「模糊」· ${gap} 词后再次巩固` : `标记「不认识」· ${gap} 词后重练`,
+        'warning'
+      )
+      if (queueScope.value === 'daily' && queue.value.length > 1) {
+        const rest = queue.value.filter((id) => id !== w.id)
+        const insertAt = Math.min(rest.length, idx.value + gap)
+        rest.splice(insertAt, 0, w.id)
+        queue.value = rest
+        idx.value = idx.value % rest.length
+        revealed.value = false
+        quiz.value = null
+        lastRotateAt = Date.now()
+        return
+      }
+      nextWord(true)
+      return
+    }
 
     if (mark === 'known' || mark === 'familiar') {
       showToast(
@@ -653,7 +798,8 @@ export function useLexisApp() {
       tts: partial.tts ? { ...cur.tts, ...partial.tts } : cur.tts,
       keybindings: partial.keybindings
         ? { ...cur.keybindings, ...partial.keybindings }
-        : cur.keybindings
+        : cur.keybindings,
+      localSync: partial.localSync ? { ...cur.localSync, ...partial.localSync } : cur.localSync
     }
     state.value.settings = nextSettings
     const myGen = ++settingsSaveGen
@@ -670,6 +816,9 @@ export function useLexisApp() {
     // Only commit returned state if no newer local update has happened in the meantime
     if (state.value && myGen === settingsSaveGen) {
       state.value.settings = updated
+    }
+    if (partial.fsrsQueueOrder && isLocalMode.value && queueScope.value === 'daily') {
+      rebuildQueue(true)
     }
   }
 
@@ -977,6 +1126,9 @@ export function useLexisApp() {
       audio.stop()
     }
     if (m === 'quiz') ensureQuiz()
+    if (m === 'spell' && currentWord.value && !collapsed.value && activeDrawer.value === 'none') {
+      void audio.playWord(currentWord.value, state.value?.settings.accent || 'US')
+    }
   })
 
   watch(tab, () => {
@@ -1022,6 +1174,9 @@ export function useLexisApp() {
 
     const w = currentWord.value
     if (!w) return
+
+    // In Spell mode, yield keyboard keys (letters / Space / Tab / Enter / Backspace) to SpellPanel
+    if (mode.value === 'spell') return
 
     const token = eventToKeyToken(ev)
     if (!token) return
@@ -1138,6 +1293,7 @@ export function useLexisApp() {
     offWalkmanCmd = window.api.onWalkmanCmd((cmd) => {
       if (cmd === 'toggle') walkman.togglePlay()
       else if (cmd === 'next') walkman.step(1)
+      else if (cmd === 'prev') walkman.step(-1)
     })
     offOpenSettings = window.api.onOpenSettings(() => {
       openSettingsTab('account', false)
@@ -1235,6 +1391,9 @@ export function useLexisApp() {
     dailyTarget,
     learnedTodayCount,
     dailyRemaining,
+    dueReviewCount,
+    currentFsrsPreview,
+    fsrsStats,
     ensureDetail,
     addExtraDaily,
     toggleFavById,

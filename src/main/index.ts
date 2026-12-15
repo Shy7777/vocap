@@ -17,7 +17,7 @@ import {
 import type { SaveDialogOptions } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { resolveSkin, SKINS } from '@shared/skins'
+import { isLightSkin, resolveSkin, SKINS } from '@shared/skins'
 import type {
   AccentType,
   AppState,
@@ -29,11 +29,15 @@ import type {
   Settings,
   SignInResult,
   StudyPreferences,
-  WordMark
+  UpdateCheckInfo,
+  WordMark,
+  WordSense
 } from '@shared/types'
 import { VocapAssets } from './providers/cloud/assets'
 import { LexisClient } from './providers/cloud/sync'
 import { LocalVocabProvider } from './providers/local/localProvider'
+import { LocalSyncService } from './providers/local/localSync'
+import { fetchOpenWordbookText, OPEN_WORDBOOK_CATALOG } from './providers/local/openCatalog'
 import { CLOUD_CAPABILITIES, LOCAL_CAPABILITIES } from './providers/types'
 import { DEFAULT_AI_CONFIG, DEFAULT_PROGRESS, DEFAULT_SETTINGS, VocapStore } from './store'
 import { VocapAiStore } from './aiStore'
@@ -42,6 +46,9 @@ import { registerAiIpc } from './aiIpc'
 import { VocapTtsService } from './ttsService'
 import { registerTtsIpc } from './ttsIpc'
 import { buildOverviewExport } from './overview-export'
+import { GeneralDictService } from './dictService'
+import { checkGitHubUpdate } from './updateService'
+import { exportWorksheetPdf } from './pdfExport'
 
 // Keep userData path consistent ('vocap') across platforms while displaying 'Vocap' in OS menus, Dock, and Force Quit
 const hasCustomUserData = process.argv.some((a) => a.startsWith('--user-data-dir'))
@@ -61,11 +68,32 @@ if (!gotSingleInstanceLock) {
 const CAPSULE_MIN_W = 210
 const CAPSULE_MAX_W = 640
 const CAPSULE_H = 46
-const EXPANDED = { w: 420, h: 640 }
+const EXPANDED_DEFAULT = { w: 420, h: 640 }
+const EXPANDED_MIN_W = 390
+const EXPANDED_MIN_H = 500
+const EXPANDED_MAX_W = 860
+const EXPANDED_MAX_H = 980
 const MARGIN = 18
 
 let capsuleWidth = 360
 const collapsedSize = (): { w: number; h: number } => ({ w: capsuleWidth, h: CAPSULE_H })
+
+function clampExpandedSize(
+  rawW?: number,
+  rawH?: number,
+  display?: Electron.Display
+): { w: number; h: number } {
+  const wa = (display || screen.getPrimaryDisplay()).workArea
+  const maxW = Math.max(EXPANDED_MIN_W, Math.min(EXPANDED_MAX_W, wa.width - 24))
+  const maxH = Math.max(EXPANDED_MIN_H, Math.min(EXPANDED_MAX_H, wa.height - 24))
+  const w = Math.max(EXPANDED_MIN_W, Math.min(maxW, Math.round(Number(rawW) || EXPANDED_DEFAULT.w)))
+  const h = Math.max(EXPANDED_MIN_H, Math.min(maxH, Math.round(Number(rawH) || EXPANDED_DEFAULT.h)))
+  return { w, h }
+}
+
+function expandedSize(display?: Electron.Display): { w: number; h: number } {
+  return clampExpandedSize(store.settings.cardWidth, store.settings.cardHeight, display)
+}
 
 const MARK_SCHEDULE: Record<WordMark, number> = {
   known: 7,
@@ -83,7 +111,10 @@ const aiStore = new VocapAiStore()
 const aiClient = new VocapAiClient()
 const ttsService = new VocapTtsService()
 const localProvider = new LocalVocabProvider()
+const localSync = new LocalSyncService()
+const dictService = new GeneralDictService()
 let assets: VocapAssets
+let latestUpdateInfo: UpdateCheckInfo | null = null
 
 function isLocalMode(): boolean {
   return store.settings.dataSource === 'local'
@@ -94,6 +125,7 @@ let bootstrapPromise: Promise<void> | null = null
 let collapsed = true
 let hideByBoss = false
 let overlayOpen = false
+let nativeDialogOpen = false
 let walkmanActive = false
 let walkmanPlaying = false
 let isDragging = false
@@ -101,6 +133,7 @@ let lastMovedX: number | null = null
 let lastMovedY: number | null = null
 let registeredBossKey: string | null = null
 let registeredAiLookupKey: string | null = null
+let registeredWalkmanHotkeys: string[] = []
 let animTimer: NodeJS.Timeout | null = null
 let customAnchor: { left: number; right: number; bottom: number; align: 'left' | 'right' } | null =
   null
@@ -183,6 +216,55 @@ function targetBounds(size: { w: number; h: number }): Electron.Rectangle {
   x = Math.max(wa.x + 8, Math.min(x, wa.x + wa.width - size.w - 8))
   y = Math.max(wa.y + 8, Math.min(y, wa.y + wa.height - size.h - 8))
   return { x, y, width: size.w, height: size.h }
+}
+
+function uniqueFilePath(dir: string, stem: string, ext: string): string {
+  const first = path.join(dir, `${stem}${ext}`)
+  if (!fs.existsSync(first)) return first
+  for (let i = 2; i < 1000; i++) {
+    const cand = path.join(dir, `${stem}-${i}${ext}`)
+    if (!fs.existsSync(cand)) return cand
+  }
+  return path.join(dir, `${stem}-${Date.now()}${ext}`)
+}
+
+async function runSaveDialog(opts: SaveDialogOptions): Promise<Electron.SaveDialogReturnValue> {
+  nativeDialogOpen = true
+  try {
+    // On macOS, our main window is a non-activating panel (`type: 'panel'`), so explicitly
+    // activate the app before opening a standalone NSSavePanel; otherwise Finder opens behind
+    // the frontmost app and blocks waiting for user input.
+    if (process.platform === 'darwin') {
+      app.focus({ steal: true })
+      return await dialog.showSaveDialog(opts)
+    }
+    if (!win || win.isDestroyed()) {
+      return await dialog.showSaveDialog(opts)
+    }
+    return await dialog.showSaveDialog(win, opts)
+  } finally {
+    nativeDialogOpen = false
+    keepTopmost()
+  }
+}
+
+async function runOpenDialog(
+  opts: Electron.OpenDialogOptions
+): Promise<Electron.OpenDialogReturnValue> {
+  nativeDialogOpen = true
+  try {
+    if (process.platform === 'darwin') {
+      app.focus({ steal: true })
+      return await dialog.showOpenDialog(opts)
+    }
+    if (!win || win.isDestroyed()) {
+      return await dialog.showOpenDialog(opts)
+    }
+    return await dialog.showOpenDialog(win, opts)
+  } finally {
+    nativeDialogOpen = false
+    keepTopmost()
+  }
 }
 
 function send(channel: string, data: unknown): void {
@@ -293,9 +375,10 @@ function animateTo(expandedTarget: boolean): void {
     animTimer = null
   }
   const [fromX, fromY] = win.getPosition()
-  const fromSize = expandedTarget ? collapsedSize() : EXPANDED
+  const expSize = expandedSize()
+  const fromSize = expandedTarget ? collapsedSize() : expSize
   const from = { x: fromX, y: fromY, width: fromSize.w, height: fromSize.h }
-  const to = targetBounds(expandedTarget ? EXPANDED : collapsedSize())
+  const to = targetBounds(expandedTarget ? expSize : collapsedSize())
   const isWin = process.platform === 'win32'
   if (isWin) {
     win.setResizable(true)
@@ -406,14 +489,40 @@ function registerAiLookupShortcut(): void {
     }
     registeredAiLookupKey = null
   }
-  if (!store.settings.ai?.enabled || !store.settings.ai?.enableLookupShortcut) return
-  const key = store.settings.ai.lookupShortcut || DEFAULT_AI_CONFIG.lookupShortcut
+  if (store.settings.ai?.enableLookupShortcut === false) return
+  const key = store.settings.ai?.lookupShortcut || DEFAULT_AI_CONFIG.lookupShortcut
   try {
     if (globalShortcut.register(key, () => openAiLookupFromClipboard())) {
       registeredAiLookupKey = key
     }
   } catch (err) {
     console.warn('[shortcut] failed registering aiLookupShortcut:', key, err)
+  }
+}
+
+function registerWalkmanGlobalHotkeys(): void {
+  for (const key of registeredWalkmanHotkeys) {
+    try {
+      globalShortcut.unregister(key)
+    } catch {
+      // ignore
+    }
+  }
+  registeredWalkmanHotkeys = []
+  if (!store.settings.walkmanGlobalHotkeys) return
+  const bindings: Array<{ key: string; cmd: 'toggle' | 'next' | 'prev' }> = [
+    { key: 'CommandOrControl+Alt+Space', cmd: 'toggle' },
+    { key: 'CommandOrControl+Alt+Right', cmd: 'next' },
+    { key: 'CommandOrControl+Alt+Left', cmd: 'prev' }
+  ]
+  for (const b of bindings) {
+    try {
+      if (globalShortcut.register(b.key, () => send('walkman-cmd', b.cmd))) {
+        registeredWalkmanHotkeys.push(b.key)
+      }
+    } catch (err) {
+      console.warn('[shortcut] failed registering walkman hotkey:', b.key, err)
+    }
   }
 }
 
@@ -436,6 +545,7 @@ function applySideEffects(syncLoginItem = false): void {
   }
   registerBossShortcut()
   registerAiLookupShortcut()
+  registerWalkmanGlobalHotkeys()
   if (collapsed) {
     setIgnoreMouse(!!store.settings.passThrough)
   }
@@ -961,8 +1071,11 @@ function quitAppCleanly(): void {
 
 function resetWindowPosition(): void {
   customAnchor = null
+  store.settings.cardWidth = EXPANDED_DEFAULT.w
+  store.settings.cardHeight = EXPANDED_DEFAULT.h
+  store.saveSettings()
   if (win && !win.isDestroyed()) {
-    applyWindowBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED))
+    applyWindowBounds(defaultAnchorBounds(collapsed ? collapsedSize() : EXPANDED_DEFAULT))
   }
 }
 
@@ -1022,7 +1135,7 @@ function keepTopmost(): void {
 }
 
 function createWindow(): void {
-  const bounds = targetBounds(collapsed ? collapsedSize() : EXPANDED)
+  const bounds = targetBounds(collapsed ? collapsedSize() : expandedSize())
   const appIcon = loadAppIcon()
   win = new BrowserWindow({
     ...bounds,
@@ -1110,6 +1223,7 @@ function createWindow(): void {
     if (
       !collapsed &&
       !overlayOpen &&
+      !nativeDialogOpen &&
       !isDragging &&
       !process.env.SNAP &&
       !store.settings.hoverExpand &&
@@ -1209,7 +1323,7 @@ function createTrayIcon(): Electron.NativeImage {
 }
 
 function applyNativeSkin(): void {
-  nativeTheme.themeSource = store.settings.skin === 'dingtalk' ? 'light' : 'system'
+  nativeTheme.themeSource = isLightSkin(store.settings.skin) ? 'light' : 'system'
 }
 
 function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstructorOptions[] {
@@ -1237,20 +1351,20 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
             click: () => send('walkman-cmd', 'toggle')
           },
           {
+            label: '随身听：上一词',
+            click: () => send('walkman-cmd', 'prev')
+          },
+          {
             label: '随身听：下一词',
             click: () => send('walkman-cmd', 'next')
           }
         ]
       : []),
-    ...(store.settings.ai?.enabled
-      ? [
-          {
-            label: 'AI 剪贴板语境精讲',
-            accelerator: isMac ? 'Command+Shift+E' : 'Control+Shift+E',
-            click: () => openAiLookupFromClipboard()
-          }
-        ]
-      : []),
+    {
+      label: store.settings.ai?.enabled ? '剪贴板查词 / AI 精讲' : '剪贴板快速查词',
+      accelerator: isMac ? 'Command+Shift+E' : 'Control+Shift+E',
+      click: () => openAiLookupFromClipboard()
+    },
     {
       label: '偏好与设置…',
       accelerator: isMac ? 'Command+,' : 'Control+,',
@@ -1308,6 +1422,18 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
               Promise.allSettled([pullPlan(), pullDashboard()]).then(() =>
                 send('init', buildState())
               )
+            }
+          }
+        ]
+      : []),
+    ...(latestUpdateInfo?.hasUpdate
+      ? [
+          {
+            label: `发现新版本 v${latestUpdateInfo.latestVersion} — 前往下载`,
+            click: () => {
+              if (latestUpdateInfo?.releaseUrl) {
+                void shell.openExternal(latestUpdateInfo.releaseUrl)
+              }
             }
           }
         ]
@@ -1451,11 +1577,22 @@ function registerIpc(): void {
   ipcMain.handle('get-detail', (_e, id: number) =>
     isLocalMode() ? localProvider.getDetail(id) : assets.getDetail(id)
   )
-  ipcMain.handle('lookup-word', (_e, word: string) => {
+  ipcMain.handle('lookup-word', async (_e, word: string) => {
     if (isLocalMode()) {
-      return localProvider.lookupWord(word)
+      const inLocal = await localProvider.lookupWord(word)
+      if (inLocal && inLocal.senses.length) return inLocal
+      const inEcdict = dictService.lookupEcdict(word)
+      if (inEcdict) return inEcdict
+      const inCache = dictService.lookupCache(word)
+      if (inCache) return inCache
+      if (store.settings.onlineDictFallback) {
+        const online = await dictService.lookupOnlineYoudao(word)
+        if (online) return online
+      }
+      return inLocal
     }
-    return assets.lookupWord(word, async (words) => {
+
+    const cloudHit = await assets.lookupWord(word, async (words) => {
       // Use guest client for dictionary ZPK lookup so it works offline-of-login and never touches user session tokens
       const guest = new LexisClient({
         uid: '0',
@@ -1468,6 +1605,17 @@ function registerIpc(): void {
       }
       return r.zpks
     })
+    if (cloudHit && cloudHit.senses.length) return cloudHit
+
+    const inEcdict = dictService.lookupEcdict(word)
+    if (inEcdict) return inEcdict
+    const inCache = dictService.lookupCache(word)
+    if (inCache) return inCache
+    if (store.settings.onlineDictFallback) {
+      const online = await dictService.lookupOnlineYoudao(word)
+      if (online) return online
+    }
+    return cloudHit
   })
   ipcMain.handle('get-audio', (_e, { id, kind }: { id: number; kind: AccentType }) =>
     isLocalMode() ? localProvider.getAudioBase64(id, kind) : assets.getAudioBase64(id, kind)
@@ -1545,11 +1693,21 @@ function registerIpc(): void {
     walkmanPlaying = !!st?.playing
     updateTrayMenu()
   })
+  let winResizeUnlocked = false
+  const lockWinSizeIfNeeded = (): void => {
+    if (process.platform !== 'win32' || !winResizeUnlocked || !win || win.isDestroyed()) return
+    const sz = collapsed ? collapsedSize() : expandedSize()
+    win.setMinimumSize(sz.w, sz.h)
+    win.setMaximumSize(sz.w, sz.h)
+    win.setResizable(false)
+    winResizeUnlocked = false
+  }
   ipcMain.on('set-dragging', (_e, v: boolean) => {
     isDragging = !!v
     if (!isDragging) {
       lastMovedX = null
       lastMovedY = null
+      lockWinSizeIfNeeded()
     }
   })
   ipcMain.on('fit-capsule-width', (_e, rawWidth: number) => {
@@ -1567,9 +1725,64 @@ function registerIpc(): void {
   ipcMain.handle('get-bounds', () => {
     if (!win || win.isDestroyed()) return null
     const [x, y] = win.getPosition()
-    const size = collapsed ? collapsedSize() : EXPANDED
+    const size = collapsed ? collapsedSize() : expandedSize()
     return { x, y, width: size.w, height: size.h }
   })
+  ipcMain.on(
+    'set-window-bounds',
+    (_e, rect: { x: number; y: number; width: number; height: number }, persist?: boolean) => {
+      if (!win || win.isDestroyed() || collapsed || !rect) return
+      const rawX = Math.round(rect.x)
+      const rawY = Math.round(rect.y)
+      if (
+        !Number.isFinite(rawX) ||
+        !Number.isFinite(rawY) ||
+        !Number.isFinite(rect.width) ||
+        !Number.isFinite(rect.height)
+      ) {
+        return
+      }
+      const display = screen.getDisplayNearestPoint({
+        x: rawX + Math.round(rect.width / 2),
+        y: rawY + Math.round(rect.height / 2)
+      })
+      const wa = display.workArea
+      const clampedSize = clampExpandedSize(rect.width, rect.height, display)
+      const clampedX = Math.max(wa.x + 8, Math.min(rawX, wa.x + wa.width - clampedSize.w - 8))
+      const clampedY = Math.max(wa.y + 8, Math.min(rawY, wa.y + wa.height - clampedSize.h - 8))
+      const target: Electron.Rectangle = {
+        x: clampedX,
+        y: clampedY,
+        width: clampedSize.w,
+        height: clampedSize.h
+      }
+
+      if (process.platform === 'win32' && !winResizeUnlocked) {
+        win.setResizable(true)
+        win.setMinimumSize(EXPANDED_MIN_W, EXPANDED_MIN_H)
+        win.setMaximumSize(0, 0)
+        winResizeUnlocked = true
+      }
+      lastMovedX = null
+      lastMovedY = null
+      win.setBounds(target, false)
+
+      store.settings.cardWidth = target.width
+      store.settings.cardHeight = target.height
+      const centerX = target.x + target.width / 2
+      customAnchor = {
+        left: target.x,
+        right: target.x + target.width,
+        bottom: target.y + target.height,
+        align: centerX < wa.x + wa.width / 2 ? 'left' : 'right'
+      }
+
+      if (persist) {
+        store.saveSettings()
+        lockWinSizeIfNeeded()
+      }
+    }
+  )
   ipcMain.on('move-window', (_e, pos: { x: number; y: number }) => {
     if (!win || win.isDestroyed() || !pos) return
     const nextX = Math.round(pos.x)
@@ -1583,7 +1796,7 @@ function registerIpc(): void {
     // to prevent Windows fractional-DPI (125%/150%) getBounds/setBounds runaway window inflation.
     win.setPosition(nextX, nextY, false)
 
-    const size = collapsed ? collapsedSize() : EXPANDED
+    const size = collapsed ? collapsedSize() : expandedSize()
     const display = screen.getDisplayNearestPoint({
       x: nextX + Math.round(size.w / 2),
       y: nextY + Math.round(size.h / 2)
@@ -1600,7 +1813,7 @@ function registerIpc(): void {
 
   ipcMain.handle('mark', (_e, { id, word, mark }: { id: number; word: string; mark: WordMark }) => {
     if (isLocalMode()) {
-      return localProvider.markWord(id, word, mark)
+      return localProvider.markWord(id, word, mark, store.settings.fsrsRetention)
     }
     const key = String(id)
     store.progress.marks[key] = mark
@@ -1651,6 +1864,9 @@ function registerIpc(): void {
       ...(merged.tts ? { tts: { ...store.settings.tts, ...merged.tts } } : {}),
       ...(merged.keybindings
         ? { keybindings: { ...store.settings.keybindings, ...merged.keybindings } }
+        : {}),
+      ...(merged.localSync
+        ? { localSync: { ...store.settings.localSync, ...merged.localSync } }
         : {})
     }
     store.saveSettings()
@@ -1849,10 +2065,7 @@ function registerIpc(): void {
           filters: [{ name: 'JSON', extensions: ['json'] }],
           properties: ['createDirectory', 'showOverwriteConfirmation']
         }
-        const res =
-          win && !win.isDestroyed()
-            ? await dialog.showSaveDialog(win, opts)
-            : await dialog.showSaveDialog(opts)
+        const res = await runSaveDialog(opts)
         if (res.canceled || !res.filePath) return { ok: true, canceled: true }
         filePath = res.filePath
       }
@@ -2029,10 +2242,7 @@ function registerIpc(): void {
         { name: '所有文件', extensions: ['*'] }
       ]
     }
-    const res =
-      win && !win.isDestroyed()
-        ? await dialog.showOpenDialog(win, opts)
-        : await dialog.showOpenDialog(opts)
+    const res = await runOpenDialog(opts)
     if (res.canceled || !res.filePaths?.length) {
       return { ok: true, canceled: true }
     }
@@ -2101,10 +2311,7 @@ function registerIpc(): void {
         filters: [{ name: 'JSON', extensions: ['json'] }],
         properties: ['createDirectory', 'showOverwriteConfirmation']
       }
-      const res =
-        win && !win.isDestroyed()
-          ? await dialog.showSaveDialog(win, opts)
-          : await dialog.showSaveDialog(opts)
+      const res = await runSaveDialog(opts)
       if (res.canceled || !res.filePath) return { ok: true, canceled: true }
       await fs.promises.writeFile(res.filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf-8')
       return { ok: true, path: res.filePath }
@@ -2116,29 +2323,346 @@ function registerIpc(): void {
   ipcMain.handle('local-export-backup', async () => {
     try {
       const payload = localProvider.exportBackupPayload()
-      const now = new Date()
-      const defaultPath = path.join(
-        app.getPath('downloads'),
-        `vocap-local-backup-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.json`
-      )
-      const opts: SaveDialogOptions = {
-        title: '备份全部本地词库与统计',
-        buttonLabel: '导出备份',
-        defaultPath,
-        filters: [{ name: 'JSON', extensions: ['json'] }],
-        properties: ['createDirectory', 'showOverwriteConfirmation']
+      let filePath = process.env.LOCAL_BACKUP_EXPORT_PATH
+        ? path.resolve(process.env.LOCAL_BACKUP_EXPORT_PATH)
+        : ''
+      if (!filePath) {
+        const now = new Date()
+        const defaultPath = path.join(
+          app.getPath('downloads'),
+          `vocap-local-backup-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.json`
+        )
+        const opts: SaveDialogOptions = {
+          title: '备份全部本地词库与统计',
+          buttonLabel: '导出备份',
+          defaultPath,
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+          properties: ['createDirectory', 'showOverwriteConfirmation']
+        }
+        const res = await runSaveDialog(opts)
+        if (res.canceled || !res.filePath) return { ok: true, canceled: true }
+        filePath = res.filePath
       }
-      const res =
-        win && !win.isDestroyed()
-          ? await dialog.showSaveDialog(win, opts)
-          : await dialog.showSaveDialog(opts)
-      if (res.canceled || !res.filePath) return { ok: true, canceled: true }
-      await fs.promises.writeFile(res.filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf-8')
-      return { ok: true, path: res.filePath }
+      await fs.promises.writeFile(filePath, `${JSON.stringify(payload, null, 2)}\n`, 'utf-8')
+      return { ok: true, path: filePath }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })
+
+  ipcMain.handle('local-import-backup', async () => {
+    try {
+      let filePath = process.env.LOCAL_BACKUP_IMPORT_PATH
+        ? path.resolve(process.env.LOCAL_BACKUP_IMPORT_PATH)
+        : ''
+      if (!filePath) {
+        const opts: Electron.OpenDialogOptions = {
+          title: '选择 Vocap 本地备份文件 (JSON)',
+          buttonLabel: '恢复备份',
+          properties: ['openFile'],
+          filters: [{ name: 'JSON 备份', extensions: ['json'] }]
+        }
+        const res = await runOpenDialog(opts)
+        if (res.canceled || !res.filePaths[0]) return { ok: true, canceled: true }
+        filePath = res.filePaths[0]
+      }
+      const raw = await fs.promises.readFile(filePath, 'utf-8')
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      const merged = localProvider.importBackupPayload(parsed)
+      if (store.settings.dataSource !== 'local') {
+        store.settings.dataSource = 'local'
+        store.saveSettings()
+        updateTrayMenu()
+      }
+      const st = buildState()
+      send('init', st)
+      return { ok: true, ...merged, state: st }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  ipcMain.handle('local-get-open-catalog', () => OPEN_WORDBOOK_CATALOG)
+
+  ipcMain.handle('local-download-open-book', async (_e, id: string) => {
+    try {
+      const { item, text } = await fetchOpenWordbookText(id)
+      const imported = localProvider.importWordbook({
+        rawText: text,
+        fileName: item.file,
+        name: item.name,
+        desc: `${item.desc}（来源：${item.source}）`
+      })
+      if (!imported.ok || !imported.book) {
+        return { ok: false, error: imported.error || '导入词书失败' }
+      }
+      let enrichedCount = 0
+      if (dictService.getEcdictStatus().installed) {
+        const enrich = localProvider.enrichBookWithEcdict(imported.book.id, (w) =>
+          dictService.lookupEcdict(w)
+        )
+        enrichedCount = enrich.updatedCount
+      }
+      if (store.settings.dataSource !== 'local') {
+        store.settings.dataSource = 'local'
+        store.saveSettings()
+        updateTrayMenu()
+      }
+      const st = buildState()
+      send('init', st)
+      return { ok: true, book: imported.book, enrichedCount, state: st }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  ipcMain.handle('local-enrich-book-ecdict', (_e, bookId: number) => {
+    try {
+      if (!dictService.getEcdictStatus().installed) {
+        return {
+          ok: false,
+          error: '尚未安装本地离线 ECDICT 词典，请先在「偏好」页一键下载 ECDICT'
+        }
+      }
+      const res = localProvider.enrichBookWithEcdict(bookId, (w) => dictService.lookupEcdict(w))
+      const st = isLocalMode() ? buildState() : undefined
+      if (st) send('init', st)
+      return { ok: true, ...res, state: st }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  ipcMain.handle(
+    'local-add-word',
+    (
+      _e,
+      params: {
+        word: string
+        us?: string
+        uk?: string
+        senses?: WordSense[]
+        example?: string
+        exampleZh?: string
+      }
+    ) => {
+      try {
+        const clean = String(params?.word || '').trim()
+        if (!clean) return { ok: false, error: '单词不能为空' }
+        let us = params.us || ''
+        let uk = params.uk || ''
+        let senses = Array.isArray(params.senses) ? params.senses : []
+        if (!senses.length || (!us && !uk)) {
+          const hit = dictService.lookupEcdict(clean) || dictService.lookupCache(clean)
+          if (hit) {
+            if (!us && hit.us) us = hit.us
+            if (!uk && hit.uk) uk = hit.uk
+            if (!senses.length && hit.senses.length) senses = hit.senses
+          }
+        }
+        const res = localProvider.addWordToNotebook({
+          word: clean,
+          us,
+          uk,
+          senses,
+          example: params.example,
+          exampleZh: params.exampleZh
+        })
+        const st = isLocalMode() ? buildState() : undefined
+        if (st) send('init', st)
+        return { ok: true, added: res.added, bookName: res.bookName, state: st }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    }
+  )
+
+  // Local Cross-Device Sync (WebDAV / Sync Folder)
+  ipcMain.handle('local-sync-get-status', () => localSync.getStatus())
+  ipcMain.handle('local-sync-set-password', (_e, password: string) =>
+    localSync.setPassword(password)
+  )
+  ipcMain.handle('local-sync-pick-folder', async () => {
+    const opts: Electron.OpenDialogOptions = {
+      title: '选择跨设备同步文件夹（如 iCloud Drive / OneDrive / Dropbox）',
+      buttonLabel: '选择此文件夹',
+      properties: ['openDirectory', 'createDirectory']
+    }
+    const res = await runOpenDialog(opts)
+    if (res.canceled || !res.filePaths[0]) return { ok: true, canceled: true }
+    store.settings.localSync = {
+      ...store.settings.localSync,
+      mode: 'folder',
+      folderPath: res.filePaths[0]
+    }
+    store.saveSettings()
+    return { ok: true, folderPath: res.filePaths[0] }
+  })
+  ipcMain.handle(
+    'local-sync-test-webdav',
+    (
+      _e,
+      override?: {
+        webdavUrl?: string
+        webdavUser?: string
+        password?: string
+      }
+    ) => {
+      const cfg = {
+        ...store.settings.localSync,
+        ...(override?.webdavUrl !== undefined ? { webdavUrl: override.webdavUrl } : {}),
+        ...(override?.webdavUser !== undefined ? { webdavUser: override.webdavUser } : {})
+      }
+      return localSync.testWebdav(cfg, override?.password)
+    }
+  )
+  ipcMain.handle('local-sync-now', async () => {
+    const result = await localSync.syncBidirectional(
+      store.settings.localSync,
+      (payload) => localProvider.importBackupPayload(payload),
+      () => localProvider.exportBackupPayload()
+    )
+    if (result.ok && result.lastSyncAt) {
+      store.settings.localSync = {
+        ...store.settings.localSync,
+        lastSyncAt: result.lastSyncAt
+      }
+      store.saveSettings()
+      const st = buildState()
+      send('init', st)
+      return { ...result, state: st }
+    }
+    return result
+  })
+
+  // App Update & Printable PDF Worksheet Export
+  ipcMain.handle('app-check-update', async (_e, force?: boolean) => {
+    const info = await checkGitHubUpdate(!!force)
+    if (info) {
+      latestUpdateInfo = info
+      updateTrayMenu()
+    }
+    return info
+  })
+
+  ipcMain.handle(
+    'export-dictation-pdf',
+    async (
+      _e,
+      params: {
+        title: string
+        subtitle?: string
+        words: Array<{ w: string; us?: string; uk?: string; meaning: string }>
+        includeAnswers?: boolean
+        showPhonetics?: boolean
+      }
+    ) => {
+      try {
+        if (!params?.words?.length) {
+          return { ok: false, error: '当前列表没有可导出的单词' }
+        }
+        // Automatically backfill missing meanings/phonetics from local offline ECDICT / cache / local books (zero cloud scraping)
+        let enrichedCount = 0
+        let missingCount = 0
+        const enrichedWords = await Promise.all(
+          params.words.map(async (item) => {
+            let meaning = String(item.meaning || '').trim()
+            let us = item.us || ''
+            let uk = item.uk || ''
+            if (!meaning || (!us && !uk)) {
+              const hit =
+                dictService.lookupEcdict(item.w) ||
+                dictService.lookupCache(item.w) ||
+                (await localProvider.lookupWord(item.w))
+              if (hit) {
+                let changed = false
+                if (!meaning && hit.senses?.length) {
+                  meaning = hit.senses
+                    .slice(0, 2)
+                    .map((s) => `${s.p ? `${s.p} ` : ''}${s.i}`)
+                    .join('；')
+                  changed = true
+                }
+                if (!us && hit.us) {
+                  us = hit.us
+                  changed = true
+                }
+                if (!uk && hit.uk) {
+                  uk = hit.uk
+                  changed = true
+                }
+                if (changed) enrichedCount += 1
+              }
+            }
+            if (!meaning) missingCount += 1
+            return { w: item.w, us: us || undefined, uk: uk || undefined, meaning }
+          })
+        )
+        let targetPath = process.env.DICTATION_PDF_PATH
+          ? path.resolve(process.env.DICTATION_PDF_PATH)
+          : ''
+        if (!targetPath) {
+          const safeTitle = String(params.title || 'vocap-dictation')
+            .replace(/[\\/:*?"<>|]/g, '_')
+            .slice(0, 60)
+          const now = new Date()
+          const defaultPath = uniqueFilePath(
+            app.getPath('downloads'),
+            `${safeTitle}-默写纸-${enrichedWords.length}词-${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`,
+            '.pdf'
+          )
+          const opts: SaveDialogOptions = {
+            title: '导出可打印单词默写纸 (PDF)',
+            buttonLabel: '导出 PDF',
+            defaultPath,
+            filters: [{ name: 'PDF 文档', extensions: ['pdf'] }],
+            properties: ['createDirectory', 'showOverwriteConfirmation']
+          }
+          const res = await runSaveDialog(opts)
+          if (res.canceled || !res.filePath) return { ok: true, canceled: true }
+          targetPath = res.filePath
+        }
+        await exportWorksheetPdf({ ...params, words: enrichedWords }, targetPath)
+        return { ok: true, path: targetPath, enrichedCount, missingCount }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    }
+  )
+
+  // General Dictionary & Offline MIT ECDICT IPC
+  ipcMain.handle('dict-get-status', () => dictService.getEcdictStatus())
+  ipcMain.handle('dict-download-ecdict', () =>
+    dictService.downloadEcdict((ev) => {
+      send('dict-progress', ev)
+    })
+  )
+  ipcMain.handle('dict-cancel-ecdict', () => dictService.cancelDownload())
+  ipcMain.handle('dict-import-ecdict-file', async () => {
+    try {
+      const opts = {
+        title: '导入离线开源词典（ECDICT ecdict.csv / stardict.db）',
+        properties: ['openFile' as const],
+        filters: [
+          { name: 'ECDICT 词典文件', extensions: ['csv', 'db', 'sqlite', 'sqlite3'] },
+          { name: '所有文件', extensions: ['*'] }
+        ]
+      }
+      const res = await runOpenDialog(opts)
+      if (res.canceled || !res.filePaths[0]) {
+        return { ok: true, canceled: true }
+      }
+      return dictService.importEcdictFromFile(res.filePaths[0], (ev) => {
+        send('dict-progress', ev)
+      })
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle('dict-remove-ecdict', () => ({
+    ok: true,
+    status: dictService.removeEcdict()
+  }))
 }
 
 // ---------------- App Lifecycle ----------------
@@ -2190,6 +2714,18 @@ app.whenReady().then(() => {
     resetWindowPosition()
   })
 
+  // Silent non-intrusive update check (6s after startup, cached for 12h)
+  if (store.settings.checkUpdates !== false && !process.env.SNAP) {
+    setTimeout(() => {
+      void checkGitHubUpdate(false).then((info) => {
+        if (info) {
+          latestUpdateInfo = info
+          if (info.hasUpdate) updateTrayMenu()
+        }
+      })
+    }, 6000)
+  }
+
   // Active study timer: only counts while expanded and visible
   setInterval(() => {
     const now = Date.now()
@@ -2237,7 +2773,7 @@ app.whenReady().then(() => {
         setCollapsed(false)
         enterAt = 0
       }
-    } else if (!collapsed && !inside && !overlayOpen && !process.env.SNAP) {
+    } else if (!collapsed && !inside && !overlayOpen && !nativeDialogOpen && !process.env.SNAP) {
       enterAt = 0
       if (!leaveAt) {
         leaveAt = Date.now()
@@ -2284,6 +2820,7 @@ app.on('will-quit', () => {
     void pushDuration(activeMs, activeSince || Date.now() - activeMs)
   }
   localProvider.flush()
+  dictService.close()
 })
 
 app.on('window-all-closed', () => {

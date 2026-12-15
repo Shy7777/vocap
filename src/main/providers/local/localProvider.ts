@@ -95,10 +95,29 @@ export class LocalVocabProvider implements VocabProvider {
     return null
   }
 
-  markWord(id: number, _word: string, mark: WordMark): { mark: WordMark; progress: ProgressState } {
-    this.db.markWord(id, mark)
+  markWord(
+    id: number,
+    _word: string,
+    mark: WordMark,
+    retention?: number
+  ): {
+    mark: WordMark
+    progress: ProgressState
+    intervalDays?: number
+    intervalLabel?: string
+    requeueGap?: number
+    graduated?: boolean
+  } {
+    const outcome = this.db.markWord(id, mark, retention)
     this.invalidate()
-    return { mark, progress: this.ensureCache().progress }
+    return {
+      mark,
+      progress: this.ensureCache().progress,
+      intervalDays: outcome?.intervalDays,
+      intervalLabel: outcome?.label,
+      requeueGap: outcome?.requeueGap,
+      graduated: outcome?.graduated
+    }
   }
 
   toggleFav(id: number, on: boolean): boolean {
@@ -221,6 +240,38 @@ export class LocalVocabProvider implements VocabProvider {
 
   exportBackupPayload(): Record<string, unknown> {
     return this.db.exportFullBackupPayload()
+  }
+
+  importBackupPayload(payload: Record<string, unknown>): {
+    importedBooks: number
+    mergedProgress: number
+    mergedDays: number
+  } {
+    const res = this.db.importBackupPayload(payload)
+    this.invalidate()
+    return res
+  }
+
+  enrichBookWithEcdict(
+    bookId: number,
+    lookupEcdict: (word: string) => DictLookupResult | null
+  ): { checkedCount: number; updatedCount: number } {
+    const res = this.db.enrichBookWithEcdict(bookId, lookupEcdict)
+    this.invalidate()
+    return res
+  }
+
+  addWordToNotebook(params: {
+    word: string
+    us?: string
+    uk?: string
+    senses?: WordItem['senses']
+    example?: string
+    exampleZh?: string
+  }): { bookId: number; wordId: number; added: boolean; bookName: string } {
+    const res = this.db.addWordToNotebook(params)
+    this.invalidate()
+    return res
   }
 
   flush(): void {

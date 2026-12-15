@@ -400,23 +400,31 @@ export function useWalkman(deps: {
           }
 
           const ex = detail?.ex?.[0]
-          if (ex?.u) {
+          if (ex?.u || ex?.e) {
             stage.value = 'example'
-            await audio.playUrlEnded(
-              `https://hwstatic.beingfine.cn${ex.u}`,
-              exRate.value,
-              `wm-ex:${w.id}`
-            )
+            if (ex.u) {
+              await audio.playUrlEnded(
+                `https://hwstatic.beingfine.cn${ex.u}`,
+                exRate.value,
+                `wm-ex:${w.id}`
+              )
+            } else {
+              await audio.speakSentenceEnded(ex.e, accent.value, exRate.value, `wm-ex:${w.id}`)
+            }
             if (myToken !== runToken || !isPlaying.value) return
             if (!(await sleep(280, myToken))) return
 
             if (cfg.advSentenceSlow) {
               stage.value = 'example-slow'
-              await audio.playUrlEnded(
-                `https://hwstatic.beingfine.cn${ex.u}`,
-                0.75,
-                `wm-exs:${w.id}`
-              )
+              if (ex.u) {
+                await audio.playUrlEnded(
+                  `https://hwstatic.beingfine.cn${ex.u}`,
+                  0.75,
+                  `wm-exs:${w.id}`
+                )
+              } else {
+                await audio.speakSentenceEnded(ex.e, accent.value, 0.75, `wm-exs:${w.id}`)
+              }
               if (myToken !== runToken || !isPlaying.value) return
               if (!(await sleep(280, myToken))) return
             }
@@ -571,14 +579,18 @@ export function useWalkman(deps: {
   function playMainExampleOnce(): void {
     const w = activeWord.value
     const ex = mainExample.value
-    if (!w || !ex?.u) return
-    void audio.playUrl(
-      `https://hwstatic.beingfine.cn${ex.u}`,
-      exRate.value,
-      `wm-ex-tap:${w.id}`,
-      ex.e,
-      accent.value
-    )
+    if (!w || (!ex?.u && !ex?.e)) return
+    if (ex.u) {
+      void audio.playUrl(
+        `https://hwstatic.beingfine.cn${ex.u}`,
+        exRate.value,
+        `wm-ex-tap:${w.id}`,
+        ex.e,
+        accent.value
+      )
+    } else {
+      void audio.speak(ex.e, accent.value, `wm-ex-tap:${w.id}`)
+    }
   }
 
   watch(

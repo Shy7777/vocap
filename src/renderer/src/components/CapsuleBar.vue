@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Disc3, Film, Headphones, Pause, Play, SkipForward, Star } from '@lucide/vue'
 import type { Skin } from '@shared/skins'
-import type { AccentType, DataSourceMode, WordItem } from '@shared/types'
+import type { AccentType, CapsuleTextMode, DataSourceMode, WordItem } from '@shared/types'
 import { WALKMAN_MODE_META, type WalkmanController } from '@renderer/composables/useWalkman'
 
 const props = defineProps<{
@@ -15,8 +15,22 @@ const props = defineProps<{
   totalCount: number
   fav: boolean
   paused: boolean
+  wordOnly?: boolean
+  opacity?: number
+  textColor?: CapsuleTextMode
   walkman?: WalkmanController
 }>()
+
+const isLowAlpha = computed(() => (props.opacity ?? 0.82) < 0.55)
+
+const resolvedInk = computed<'light' | 'dark' | undefined>(() => {
+  if (props.textColor === 'light') return 'light'
+  if (props.textColor === 'dark') return 'dark'
+  // Auto mode: light skins switch to crisp high-contrast white text at low opacity
+  // so the translucent glass capsule stays legible over dark IDEs & rich wallpapers.
+  if (props.skin !== 'default' && isLowAlpha.value) return 'light'
+  return undefined
+})
 
 const emit = defineEmits<{
   hoverChange: [hovered: boolean]
@@ -90,6 +104,7 @@ watch(
     () => phonetic.value,
     () => props.accent,
     () => props.fav,
+    () => props.wordOnly,
     () => props.learnedCount,
     () => props.totalCount,
     () => wmSubtitleKind.value,
@@ -268,8 +283,8 @@ onUnmounted(() => {
       <span class="h-2 w-2 rounded-full shrink-0" />
       <template v-if="displayWord">
         <span class="text-[15px] font-semibold tracking-tight">{{ displayWord.w }}</span>
-        <span v-if="phonetic" class="font-mono text-[11.5px]">/{{ phonetic }}/</span>
-        <span class="text-[12.5px]">{{ shortMeaning }}</span>
+        <span v-if="!wordOnly && phonetic" class="font-mono text-[11.5px]">/{{ phonetic }}/</span>
+        <span v-if="!wordOnly" class="text-[12.5px]">{{ shortMeaning }}</span>
       </template>
       <span v-else class="text-xs">
         {{
@@ -299,7 +314,9 @@ onUnmounted(() => {
         ? '点击展开随身听 · 右键菜单 · 按住拖动位置'
         : '点击展开学习卡 · 右键菜单 · 按住拖动位置'
     "
-    :data-capsule-mode="isWalkman ? 'walkman' : 'study'"
+    :data-capsule-mode="isWalkman ? 'walkman' : wordOnly ? 'stealth' : 'study'"
+    :data-capsule-ink="resolvedInk"
+    :data-low-alpha="isLowAlpha ? 'true' : undefined"
     @mouseenter="emit('hoverChange', true)"
     @mouseleave="emit('hoverChange', false)"
     @mousedown="onMouseDown"
@@ -440,10 +457,13 @@ onUnmounted(() => {
         <span class="text-[15px] font-semibold tracking-tight text-foreground shrink-0">
           {{ displayWord.w }}
         </span>
-        <span v-if="phonetic" class="font-mono text-[11.5px] text-muted-foreground shrink-0">
+        <span
+          v-if="!wordOnly && phonetic"
+          class="font-mono text-[11.5px] text-muted-foreground shrink-0"
+        >
           /{{ phonetic }}/
         </span>
-        <span class="min-w-0 flex-1 truncate text-[12.5px] text-contrast/78">
+        <span v-if="!wordOnly" class="min-w-0 flex-1 truncate text-[12.5px] text-contrast/78">
           {{ shortMeaning }}
         </span>
       </template>

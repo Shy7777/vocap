@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  FileDown,
   Filter,
   Headphones,
   PenTool,
@@ -19,7 +20,9 @@ import {
 import type { AccentType, BookMeta, ChapterItem, ProgressState, WordItem } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import { Badge } from '@renderer/components/ui/badge'
+import { Card } from '@renderer/components/ui/card'
 import { Input } from '@renderer/components/ui/input'
+import { Switch } from '@renderer/components/ui/switch'
 import { useAudio } from '@renderer/composables/useAudio'
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
 import LessonSelector from './LessonSelector.vue'
@@ -51,6 +54,7 @@ const emit = defineEmits<{
   toggleFav: [id: number]
   openWalkman: [wordIds: number[], title: string]
   openDictation: [wordIds: number[], title: string]
+  toast: [message: string, tone?: 'default' | 'success' | 'warning']
 }>()
 
 const audio = useAudio()
@@ -323,9 +327,106 @@ function launchWalkman(): void {
   emit('openWalkman', currentFilteredWordIds.value, currentLaunchTitle('随身听'))
 }
 
+const exportingPdf = ref(false)
+const pdfSheetOpen = ref(false)
+const pdfLimit = ref<number>(100) // 0 means all words
+const pdfShuffle = ref(false)
+const pdfShowPhonetics = ref(false)
+const pdfIncludeAnswers = ref(true)
+const pdfSkipEmpty = ref(false)
+const ecdictInstalled = ref(false)
+
+async function openPdfSheet(): Promise<void> {
+  if (!currentFilteredWordIds.value.length) return
+  pdfLimit.value = currentFilteredWordIds.value.length <= 100 ? 0 : 100
+  pdfSkipEmpty.value = false
+  pdfSheetOpen.value = true
+  try {
+    const st = await window.api.dictGetStatus()
+    ecdictInstalled.value = !!st?.installed
+  } catch {
+    ecdictInstalled.value = false
+  }
+}
+
+const pdfCandidateWords = computed(() => {
+  const all = currentFilteredWordIds.value
+    .map((id) => wordById.value.get(id))
+    .filter((w): w is WordItem => !!w)
+  return pdfSkipEmpty.value ? all.filter((w) => (w.senses || []).length > 0) : all
+})
+
+const pdfExportCount = computed(() => {
+  const total = pdfCandidateWords.value.length
+  if (pdfLimit.value <= 0) return total
+  return Math.min(total, pdfLimit.value)
+})
+
+const pdfRawMissingCount = computed(() => {
+  const all = currentFilteredWordIds.value
+    .map((id) => wordById.value.get(id))
+    .filter((w): w is WordItem => !!w)
+  const slice = pdfLimit.value > 0 ? all.slice(0, pdfLimit.value) : all
+  return slice.filter((w) => !(w.senses || []).length).length
+})
+
+const pdfMissingMeaningCount = computed(() => {
+  const slice =
+    pdfLimit.value > 0 ? pdfCandidateWords.value.slice(0, pdfLimit.value) : pdfCandidateWords.value
+  return slice.filter((w) => !(w.senses || []).length).length
+})
+
 function launchDictation(): void {
   if (!currentFilteredWordIds.value.length) return
   emit('openDictation', currentFilteredWordIds.value, currentLaunchTitle('听写'))
+}
+
+async function confirmExportPdf(): Promise<void> {
+  if (exportingPdf.value || !pdfCandidateWords.value.length) return
+  exportingPdf.value = true
+  try {
+    let list = [...pdfCandidateWords.value]
+    if (pdfShuffle.value) {
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[list[i], list[j]] = [list[j], list[i]]
+      }
+    }
+    if (pdfLimit.value > 0) {
+      list = list.slice(0, pdfLimit.value)
+    }
+    const words = list.map((w) => ({
+      w: w.w,
+      us: w.us || undefined,
+      uk: w.uk || undefined,
+      meaning: (w.senses || [])
+        .slice(0, 2)
+        .map((s) => `${s.p ? `${s.p} ` : ''}${s.i}`)
+        .join('；')
+    }))
+    const tabLabel = tabsMeta.value.find((t) => t.key === activeTab.value)?.label || '词表'
+    const res = await window.api.exportDictationPdf({
+      title: `${props.book.name} · ${tabLabel}`,
+      words,
+      includeAnswers: pdfIncludeAnswers.value,
+      showPhonetics: pdfShowPhonetics.value
+    })
+    if (res.ok && !res.canceled) {
+      pdfSheetOpen.value = false
+      const fileName = (res.path || '').split(/[\\/]/).pop() || '默写纸.pdf'
+      const extra =
+        res.enrichedCount && res.enrichedCount > 0
+          ? `（已用离线词典补全 ${res.enrichedCount} 词）`
+          : ''
+      emit('toast', `已导出：${fileName}${extra}`, 'success')
+    } else if (!res.ok) {
+      emit('toast', `导出失败：${res.error || '未知错误'}`, 'warning')
+    }
+  } catch (err) {
+    emit('toast', `导出失败：${err instanceof Error ? err.message : String(err)}`, 'warning')
+  } finally {
+    exportingPdf.value = false
+  }
 }
 
 function goBack(): void {
@@ -337,6 +438,10 @@ let unregisterEsc: (() => void) | null = null
 
 onMounted(() => {
   unregisterEsc = props.registerEscHandler(() => {
+    if (pdfSheetOpen.value) {
+      pdfSheetOpen.value = false
+      return true
+    }
     if (unitFilterOpen.value) {
       unitFilterOpen.value = false
       return true
@@ -635,7 +740,19 @@ onUnmounted(() => {
           <Button
             variant="outline"
             size="sm"
-            class="h-8 gap-1.5 text-xs"
+            class="h-8 gap-1 px-2.5 text-xs"
+            :disabled="currentFilteredWordIds.length === 0 || exportingPdf"
+            data-act="wordbook-export-pdf"
+            title="导出当前词表为可打印 A4 单词默写纸（PDF + 可选参考答案）"
+            @click="openPdfSheet"
+          >
+            <FileDown class="h-3.5 w-3.5 text-emerald-400" />
+            {{ exportingPdf ? '导出中…' : '默写纸' }}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8 gap-1 px-2.5 text-xs"
             :disabled="currentFilteredWordIds.length === 0"
             data-act="wordbook-to-walkman"
             @click="launchWalkman"
@@ -646,13 +763,136 @@ onUnmounted(() => {
           <Button
             variant="default"
             size="sm"
-            class="h-8 gap-1.5 text-xs"
+            class="h-8 gap-1 px-2.5 text-xs"
             :disabled="currentFilteredWordIds.length === 0"
             data-act="wordbook-to-dictation"
             @click="launchDictation"
           >
             <PenTool class="h-3.5 w-3.5" />
             听写
+          </Button>
+        </div>
+      </div>
+      <!-- Printable PDF Worksheet Options Sheet -->
+      <div
+        v-if="pdfSheetOpen"
+        class="absolute inset-0 z-30 flex flex-col justify-end bg-scrim backdrop-blur-[1px]"
+        @click.self="pdfSheetOpen = false"
+      >
+        <div
+          data-sheet="wordbook-pdf-options"
+          class="space-y-3 rounded-t-2xl border-t border-contrast/15 bg-sheet dark:bg-[#151822] p-4 shadow-2xl"
+        >
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <FileDown class="h-3.5 w-3.5 text-emerald-400" />
+              导出 A4 单词默写纸（PDF）
+            </span>
+            <Button variant="ghost" size="icon-sm" @click="pdfSheetOpen = false">
+              <X class="h-3.5 w-3.5" />
+            </Button>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] text-muted-foreground">
+              <span>导出词数（当前筛选共 {{ currentFilteredWordIds.length }} 词）</span>
+              <span class="font-mono text-[10.5px] text-primary">预计 {{ pdfExportCount }} 词</span>
+            </div>
+            <div class="grid grid-cols-4 gap-1.5">
+              <button
+                v-for="n in [50, 100, 200, 0]"
+                :key="n"
+                type="button"
+                :data-pdf-limit="n"
+                class="rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer"
+                :class="
+                  pdfLimit === n
+                    ? 'border-primary/50 bg-primary/18 text-primary'
+                    : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
+                "
+                @click="pdfLimit = n"
+              >
+                {{ n === 0 ? `全部` : `${n} 词` }}
+              </button>
+            </div>
+          </div>
+
+          <Card class="divide-y divide-line-soft overflow-hidden">
+            <div class="flex items-center justify-between px-3 py-2">
+              <div>
+                <div class="text-xs font-medium text-foreground">显示音标提示</div>
+                <div class="text-[10px] text-muted-foreground">
+                  关闭时仅显示中文释义，避免音标剧透拼写
+                </div>
+              </div>
+              <Switch
+                data-act="pdf-toggle-phonetics"
+                :model-value="pdfShowPhonetics"
+                @update:model-value="(v) => (pdfShowPhonetics = !!v)"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2">
+              <div class="text-xs font-medium text-foreground">随机打乱题目顺序</div>
+              <Switch
+                data-act="pdf-toggle-shuffle"
+                :model-value="pdfShuffle"
+                @update:model-value="(v) => (pdfShuffle = !!v)"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2">
+              <div class="text-xs font-medium text-foreground">末尾附带参考答案页</div>
+              <Switch
+                data-act="pdf-toggle-answers"
+                :model-value="pdfIncludeAnswers"
+                @update:model-value="(v) => (pdfIncludeAnswers = !!v)"
+              />
+            </div>
+
+            <div
+              v-if="pdfRawMissingCount > 0 && !ecdictInstalled"
+              class="flex items-center justify-between px-3 py-2"
+            >
+              <div>
+                <div class="text-xs font-medium text-foreground">仅导出已缓存释义的词</div>
+                <div class="text-[10px] text-muted-foreground">
+                  跳过尚未缓存释义的词，避免打印空白项
+                </div>
+              </div>
+              <Switch
+                data-act="pdf-toggle-skip-empty"
+                :model-value="pdfSkipEmpty"
+                @update:model-value="(v) => (pdfSkipEmpty = !!v)"
+              />
+            </div>
+          </Card>
+
+          <p
+            v-if="pdfMissingMeaningCount > 0 && ecdictInstalled"
+            class="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.08] px-2.5 py-1.5 text-[10.5px] leading-relaxed text-emerald-300"
+          >
+            当前选中含 {{ pdfMissingMeaningCount }} 个未缓存词，导出时将自动用本地离线 ECDICT
+            补全中文释义与音标。
+          </p>
+          <p
+            v-else-if="pdfMissingMeaningCount > 0 && !pdfSkipEmpty"
+            class="rounded-lg border border-amber-500/30 bg-amber-500/[0.08] px-2.5 py-1.5 text-[10.5px] leading-relaxed text-amber-300"
+          >
+            有 {{ pdfMissingMeaningCount }} 个云端词尚未缓存释义（会显示为空白）。建议先到「设置 →
+            偏好」安装离线 ECDICT 自动补全，或开启上方「仅导出已缓存释义的词」。
+          </p>
+
+          <Button
+            variant="default"
+            size="sm"
+            class="w-full"
+            data-act="wordbook-confirm-pdf"
+            :disabled="exportingPdf || pdfExportCount === 0"
+            @click="confirmExportPdf"
+          >
+            <FileDown class="h-3.5 w-3.5" />
+            {{ exportingPdf ? '正在排版生成 PDF…' : `导出 ${pdfExportCount} 词默写纸 PDF` }}
           </Button>
         </div>
       </div>

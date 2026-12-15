@@ -2,12 +2,12 @@
    Keep the root transparent. Menus mounted under body share these colors. */
 :root[data-skin='dingtalk'] {
   color-scheme: light;
-  --dt-chrome: #f2f3f5;
-  --dt-search: #e3e5e8;
-  --dt-search-hover: #d9dce0;
-  --dt-sub: #9a9da3;
-  --dt-active: #e0e9f7;
-  --dt-selected: #edf5ff;
+  --dt-chrome: rgb(242 243 245 / var(--lexis-card-alpha, 0.92));
+  --dt-search: rgb(23 26 29 / 8.5%);
+  --dt-search-hover: rgb(23 26 29 / 13%);
+  --dt-sub: rgb(23 26 29 / 44%);
+  --dt-active: rgb(0 137 255 / 15%);
+  --dt-selected: rgb(0 137 255 / 9%);
   --dt-primary-hover: #0078e0;
   --dt-menu-shadow: 0 4px 16px rgb(23 26 29 / 12%);
   --dt-modal-shadow: 0 12px 36px rgb(23 26 29 / 14%), 0 2px 8px rgb(23 26 29 / 6%);
@@ -17,30 +17,30 @@
   --background: #f7f8fa;
   --foreground: #171a1d;
   --contrast: var(--foreground);
-  --surface: #fff;
+  --surface: rgb(255 255 255 / calc(var(--lexis-card-alpha, 0.92) * 0.78 + 0.18));
   --card: var(--surface);
   --card-foreground: var(--foreground);
-  --popover: var(--surface);
+  --popover: #ffffff;
   --popover-foreground: var(--foreground);
   --primary: #0089ff;
   --primary-foreground: #fff;
-  --secondary: #eceef2;
+  --secondary: rgb(23 26 29 / 7%);
   --secondary-foreground: var(--foreground);
   --muted: var(--dt-chrome);
   --muted-foreground: #5c5f66;
-  --accent: #e5f2ff;
+  --accent: rgb(0 137 255 / 13%);
   --accent-foreground: #0071d9;
   --destructive: #d83444;
-  --line: #e8e9eb;
-  --line-soft: #f0f1f3;
+  --line: rgb(23 26 29 / 10%);
+  --line-soft: rgb(23 26 29 / 6.5%);
   --border: var(--line);
-  --input: #dcdee2;
+  --input: rgb(23 26 29 / 15%);
   --ring: var(--primary);
-  --item-hover: #f5f6f7;
+  --item-hover: rgb(23 26 29 / 5%);
   --toolbar: var(--surface);
   --footer: var(--surface);
   --well: var(--surface);
-  --sheet: var(--surface);
+  --sheet: #ffffff;
   --scrim: rgb(23 26 29 / 36%);
   --progress-end: var(--primary);
   --glow: 0, 137, 255;
@@ -81,7 +81,7 @@
 
   .lexis-capsule-surface {
     background: rgb(255 255 255 / var(--lexis-capsule-alpha, 0.82));
-    border-color: var(--line);
+    border-color: rgb(23 26 29 / calc(var(--lexis-capsule-alpha, 0.82) * 0.1 + 0.06));
     border-radius: 10px;
     box-shadow: none;
   }
@@ -157,6 +157,7 @@
 
   .lexis-settings .lexis-topbar,
   .lexis-learning-toolbar {
+    background: transparent;
     border-bottom: 0;
   }
 
@@ -172,17 +173,24 @@
       margin-left: 8px;
     }
     [data-mark] {
-      height: 36px;
-      padding: 4px 2px;
+      min-height: 36px;
+      padding: 3px 2px;
       flex-wrap: wrap;
       align-content: center;
-      gap: 0 4px;
-      line-height: 14px;
+      gap: 0 3px;
+      line-height: 13px;
       border-radius: 8px;
       kbd {
-        line-height: 12px;
-        opacity: 0.8;
+        line-height: 11px;
+        opacity: 0.78;
       }
+    }
+    [data-mark]:has([data-fsrs-hint]) {
+      height: 40px;
+      flex-direction: column;
+      flex-wrap: nowrap;
+      justify-content: center;
+      gap: 1px;
     }
     .lexis-long-hints [data-mark]:has(kbd) {
       flex-direction: column;
@@ -349,7 +357,7 @@
   }
 
   [data-variant='soft']:hover {
-    background: #d3e9ff;
+    background: rgb(0 137 255 / 22%);
   }
 
   [data-variant]:disabled {
@@ -368,13 +376,13 @@
   }
 
   [role='switch'][data-state='unchecked'] {
-    background: #c6cad1;
+    background: rgb(23 26 29 / 22%);
   }
 
   input:not([type='radio']),
   textarea,
   [role='combobox'] {
-    background: var(--background);
+    background: var(--surface);
     border-color: var(--input);
     box-shadow: none;
     &::placeholder {
@@ -436,6 +444,20 @@
 
   .lexis-dialog {
     border-radius: 12px;
-    background: var(--surface);
+    background: var(--popover);
   }
+}
+
+:root[data-skin='dingtalk'][data-low-card-alpha='true'] {
+  --foreground: #090c10;
+  --muted-foreground: #1f2633;
+  --accent-foreground: #0058b3;
+  --line: rgb(23 26 29 / 14%);
+  --line-soft: rgb(23 26 29 / 9%);
+  --color-emerald-200: #064e3b;
+  --color-emerald-300: #065f46;
+  --color-amber-200: #6b3800;
+  --color-amber-300: #783f00;
+  --color-rose-200: #881337;
+  --color-rose-300: #9f1239;
 }

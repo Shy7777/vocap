@@ -7,6 +7,7 @@ import type {
   AiStreamEvent,
   AppState,
   DataSourceMode,
+  EcdictProgressEvent,
   LexisApi,
   OverviewData,
   Settings,
@@ -60,6 +61,10 @@ const api: LexisApi = {
   fitCapsuleWidth: (width: number) => ipcRenderer.send('fit-capsule-width', width),
   getBounds: () => ipcRenderer.invoke('get-bounds'),
   moveWindow: (pos: { x: number; y: number }) => ipcRenderer.send('move-window', pos),
+  setWindowBounds: (
+    bounds: { x: number; y: number; width: number; height: number },
+    persist?: boolean
+  ) => ipcRenderer.send('set-window-bounds', bounds, !!persist),
   // Extended v3 endpoints
   getDashboard: () => ipcRenderer.invoke('get-dashboard'),
   getOverview: (opts?: { force?: boolean }) => ipcRenderer.invoke('get-overview', opts),
@@ -163,18 +168,58 @@ const api: LexisApi = {
   localDeleteWordbook: (bookId: number) => ipcRenderer.invoke('local-delete-wordbook', bookId),
   localExportWordbook: (bookId: number) => ipcRenderer.invoke('local-export-wordbook', bookId),
   localExportBackup: () => ipcRenderer.invoke('local-export-backup'),
+  localImportBackup: () => ipcRenderer.invoke('local-import-backup'),
+  localGetOpenCatalog: () => ipcRenderer.invoke('local-get-open-catalog'),
+  localDownloadOpenBook: (id: string) => ipcRenderer.invoke('local-download-open-book', id),
+  localEnrichBookEcdict: (bookId: number) => ipcRenderer.invoke('local-enrich-book-ecdict', bookId),
+  localAddWord: (params: {
+    word: string
+    us?: string
+    uk?: string
+    senses?: WordSense[]
+    example?: string
+    exampleZh?: string
+  }) => ipcRenderer.invoke('local-add-word', params),
+  // Local Cross-Device Sync (WebDAV / Sync Folder)
+  localSyncGetStatus: () => ipcRenderer.invoke('local-sync-get-status'),
+  localSyncSetPassword: (password: string) =>
+    ipcRenderer.invoke('local-sync-set-password', password),
+  localSyncPickFolder: () => ipcRenderer.invoke('local-sync-pick-folder'),
+  localSyncTestWebdav: (override?: {
+    webdavUrl?: string
+    webdavUser?: string
+    password?: string
+  }) => ipcRenderer.invoke('local-sync-test-webdav', override),
+  localSyncNow: () => ipcRenderer.invoke('local-sync-now'),
+  // App Update & Printable PDF Worksheet Export
+  appCheckUpdate: (force?: boolean) => ipcRenderer.invoke('app-check-update', force),
+  exportDictationPdf: (params: {
+    title: string
+    subtitle?: string
+    words: Array<{ w: string; us?: string; uk?: string; meaning: string }>
+    includeAnswers?: boolean
+    showPhonetics?: boolean
+  }) => ipcRenderer.invoke('export-dictation-pdf', params),
+  // General Dictionary & Offline MIT ECDICT
+  dictGetStatus: () => ipcRenderer.invoke('dict-get-status'),
+  dictDownloadEcdict: () => ipcRenderer.invoke('dict-download-ecdict'),
+  dictCancelEcdict: () => ipcRenderer.invoke('dict-cancel-ecdict'),
+  dictImportEcdictFile: () => ipcRenderer.invoke('dict-import-ecdict-file'),
+  dictRemoveEcdict: () => ipcRenderer.invoke('dict-remove-ecdict'),
   // Events
   onInit: (fn: (state: AppState) => void) => subscribe<AppState>('init', fn),
   onWordsUpdated: (fn: (patches: WordMetaPatch[]) => void) =>
     subscribe<WordMetaPatch[]>('words-updated', fn),
   onCollapsed: (fn: (collapsed: boolean) => void) => subscribe<boolean>('collapsed', fn),
   onPause: (fn: (paused: boolean) => void) => subscribe<boolean>('pause', fn),
-  onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) =>
-    subscribe<'toggle' | 'next'>('walkman-cmd', fn),
+  onWalkmanCmd: (fn: (cmd: 'toggle' | 'next' | 'prev') => void) =>
+    subscribe<'toggle' | 'next' | 'prev'>('walkman-cmd', fn),
   onOpenSettings: (fn: () => void) => subscribe<void>('open-settings', fn),
   onSelectSkin: (fn) => subscribe<Settings['skin']>('select-skin', fn),
   onAiStream: (fn: (ev: AiStreamEvent) => void) => subscribe<AiStreamEvent>('ai-stream', fn),
-  onOpenAiLookup: (fn: (text: string) => void) => subscribe<string>('open-ai-lookup', fn)
+  onOpenAiLookup: (fn: (text: string) => void) => subscribe<string>('open-ai-lookup', fn),
+  onDictProgress: (fn: (ev: EcdictProgressEvent) => void) =>
+    subscribe<EcdictProgressEvent>('dict-progress', fn)
 }
 
 contextBridge.exposeInMainWorld('api', api)

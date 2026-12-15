@@ -104,10 +104,24 @@ const reviewWords = computed(() => {
 
 const weakWords = computed(() => {
   const marks = props.progress.marks || {}
-  return props.words.filter((w) => {
-    const m = marks[String(w.id)]
-    return m === 'fuzzy' || m === 'unknown'
-  })
+  const learned = props.progress.learned || {}
+  return props.words
+    .filter((w) => {
+      const m = marks[String(w.id)]
+      const fsrs = learned[String(w.id)]?.fsrs
+      return (
+        m === 'fuzzy' ||
+        m === 'unknown' ||
+        (fsrs ? fsrs.lapses >= 1 || fsrs.difficulty >= 7.2 : false)
+      )
+    })
+    .sort((a, b) => {
+      const fa = learned[String(a.id)]?.fsrs
+      const fb = learned[String(b.id)]?.fsrs
+      const lapDiff = (fb?.lapses || 0) - (fa?.lapses || 0)
+      if (lapDiff !== 0) return lapDiff
+      return (fb?.difficulty || 0) - (fa?.difficulty || 0)
+    })
 })
 
 const favWords = computed(() => {

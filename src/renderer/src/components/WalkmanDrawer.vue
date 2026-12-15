@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ChevronDown,
   ChevronLeft,
@@ -19,18 +19,21 @@ import {
   Volume2,
   X
 } from '@lucide/vue'
-import type { WalkmanConfig, WalkmanMode } from '@shared/types'
+import type { AccentType, DictLookupResult, WalkmanConfig, WalkmanMode } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import { Badge } from '@renderer/components/ui/badge'
 import { Card } from '@renderer/components/ui/card'
 import { Switch } from '@renderer/components/ui/switch'
+import { useAudio } from '@renderer/composables/useAudio'
 import {
   WALKMAN_MODE_META,
   type WalkmanController,
   type WalkmanSource
 } from '@renderer/composables/useWalkman'
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
+import { tokenizeSentence } from '@renderer/utils/syllables'
 import VinylDisc from './VinylDisc.vue'
+import WordLookupPopover from './WordLookupPopover.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -54,6 +57,49 @@ const emit = defineEmits<{
 }>()
 
 const { onHeaderMouseDown } = useWindowDrag()
+const audio = useAudio()
+
+const lookedUp = ref<DictLookupResult | null>(null)
+const lookupLoading = ref(false)
+const selectedToken = ref<string | null>(null)
+
+function closeLookup(): void {
+  lookedUp.value = null
+  lookupLoading.value = false
+  selectedToken.value = null
+}
+
+async function onClickExampleWord(raw: string): Promise<void> {
+  const clean = raw.trim()
+  if (!clean) return
+  const low = clean.toLowerCase()
+  if (isPlaying.value) {
+    props.walkman.stopPlayback()
+  }
+  selectedToken.value = low
+  lookedUp.value = { query: clean, word: clean, us: '', uk: '', senses: [] }
+  lookupLoading.value = true
+  void audio.speak(clean, accent.value, `wm-tap:${low}`)
+  try {
+    const hit = await window.api.lookupWord(clean)
+    if (selectedToken.value !== low) return
+    if (hit) lookedUp.value = hit
+  } finally {
+    if (selectedToken.value === low) lookupLoading.value = false
+  }
+}
+
+function speakLookedUp(
+  text: string,
+  key: string,
+  lemma?: string,
+  accentOverride?: AccentType
+): void {
+  if (isPlaying.value) {
+    props.walkman.stopPlayback()
+  }
+  void audio.speak(text, accentOverride || accent.value, key, lemma)
+}
 
 const activeSubPanel = ref<'none' | 'settings' | 'playlist' | 'timer'>(
   props.openSettingsOnMount && !props.walkman.isPlaying.value ? 'settings' : 'none'
@@ -151,11 +197,22 @@ function handleWalkmanKeydown(ev: KeyboardEvent): void {
   }
 }
 
+watch(
+  () => activeWord.value?.id,
+  () => {
+    closeLookup()
+  }
+)
+
 let unregisterEsc: (() => void) | null = null
 
 onMounted(() => {
-  // Layered Esc: close sub-panel first; otherwise shrink cleanly to Walkman floating capsule (never kills audio!)
+  // Layered Esc: close lookup popover or sub-panel first; otherwise shrink cleanly to Walkman floating capsule (never kills audio!)
   unregisterEsc = props.registerEscHandler(() => {
+    if (lookedUp.value) {
+      closeLookup()
+      return true
+    }
     if (activeSubPanel.value !== 'none') {
       activeSubPanel.value = 'none'
       return true
@@ -464,11 +521,39 @@ onUnmounted(() => {
                   <Volume2 class="h-3.5 w-3.5" />
                 </button>
               </div>
-              <p class="text-[13px] leading-relaxed text-foreground/95">{{ mainExample.e }}</p>
+              <p class="text-[13px] leading-relaxed text-foreground/95">
+                <template
+                  v-for="(tok, sIdx) in tokenizeSentence(mainExample.e, activeWord.w)"
+                  :key="sIdx"
+                >
+                  <span
+                    v-if="tok.isWord"
+                    class="rounded px-0.5 -mx-0.5 transition-colors cursor-pointer hover:bg-primary/20 hover:text-primary"
+                    :class="[
+                      tok.isTarget ? 'font-semibold text-primary' : '',
+                      selectedToken === tok.text.toLowerCase()
+                        ? 'bg-primary/25 text-primary underline decoration-primary/70 underline-offset-2'
+                        : ''
+                    ]"
+                    title="点击查词并播放发音"
+                    @click.stop="onClickExampleWord(tok.text)"
+                  >
+                    {{ tok.text }}
+                  </span>
+                  <span v-else>{{ tok.text }}</span>
+                </template>
+              </p>
               <p v-if="mainExample.c" class="mt-1 text-xs text-muted-foreground">
                 {{ mainExample.c }}
               </p>
             </Card>
+
+            <WordLookupPopover
+              :looked-up="lookedUp"
+              :loading="lookupLoading"
+              @close="closeLookup"
+              @speak="speakLookedUp"
+            />
           </template>
         </template>
 

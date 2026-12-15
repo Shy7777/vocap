@@ -9,6 +9,8 @@ import type {
   ChapterItem,
   DashboardData,
   DictLookupResult,
+  FsrsCardState,
+  FsrsState,
   LocalWordBookMeta,
   OverviewData,
   OverviewDurationDay,
@@ -23,13 +25,21 @@ import type {
   WordPhrase,
   WordSense
 } from '@shared/types'
+import {
+  FSRS_DEFAULT_RETENTION,
+  FSRS_MASTERED_STABILITY_DAYS,
+  type FsrsScheduleOutcome,
+  scheduleFsrs
+} from '@shared/fsrs'
 import type { ParsedImportBook } from './importer'
+import { buildLookupCandidates, cleanLookupQuery } from '../../dictService'
 
-const MARK_SCHEDULE_DAYS: Record<WordMark, number> = {
-  known: 7,
-  familiar: 1,
-  fuzzy: 1,
-  unknown: 0
+function parseYmdToStartTs(ymd?: string | null): number {
+  if (!ymd || !/^\d{8}$/.test(ymd)) return 0
+  const y = Number(ymd.slice(0, 4))
+  const m = Number(ymd.slice(4, 6)) - 1
+  const d = Number(ymd.slice(6, 8))
+  return new Date(y, m, d, 0, 0, 0, 0).getTime()
 }
 
 function pad2(n: number): string {
@@ -53,31 +63,6 @@ function safeJson<T>(raw: unknown, fallback: T): T {
   } catch {
     return fallback
   }
-}
-
-function stemCandidates(low: string): string[] {
-  const out: string[] = [low]
-  const push = (w: string): void => {
-    const c = w.trim().toLowerCase()
-    if (c && c.length >= 2 && !out.includes(c)) out.push(c)
-  }
-  if (low.endsWith('ies') && low.length > 4) push(`${low.slice(0, -3)}y`)
-  if (low.endsWith('ied') && low.length > 4) push(`${low.slice(0, -3)}y`)
-  if (low.endsWith('es') && low.length > 3) {
-    push(low.slice(0, -2))
-    push(low.slice(0, -1))
-  } else if (low.endsWith('s') && low.length > 3) {
-    push(low.slice(0, -1))
-  }
-  if (low.endsWith('ed') && low.length > 4) {
-    push(low.slice(0, -1))
-    push(low.slice(0, -2))
-  }
-  if (low.endsWith('ing') && low.length > 5) {
-    push(low.slice(0, -3))
-    push(`${low.slice(0, -3)}e`)
-  }
-  return out
 }
 
 export class LocalVocapDb {
@@ -142,7 +127,13 @@ export class LocalVocapDb {
         next_review_ymd TEXT,
         review_count INTEGER NOT NULL DEFAULT 0,
         fav INTEGER NOT NULL DEFAULT 0,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        fsrs_state INTEGER NOT NULL DEFAULT 0,
+        stability REAL NOT NULL DEFAULT 0,
+        difficulty REAL NOT NULL DEFAULT 0,
+        lapses INTEGER NOT NULL DEFAULT 0,
+        due_at INTEGER,
+        last_review_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS idx_progress_book ON progress(book_id);
       CREATE TABLE IF NOT EXISTS daily_stats (
@@ -153,8 +144,69 @@ export class LocalVocapDb {
         signed_in INTEGER NOT NULL DEFAULT 0
       );
     `)
+    this.migrateFsrsColumns(db)
     this.db = db
     return db
+  }
+
+  private migrateFsrsColumns(db: DatabaseSync): void {
+    const cols = db.prepare('PRAGMA table_info(progress)').all() as Array<{ name?: string }>
+    const existing = new Set(cols.map((c) => String(c.name || '')))
+    const additions: Array<[string, string]> = [
+      ['fsrs_state', 'INTEGER NOT NULL DEFAULT 0'],
+      ['stability', 'REAL NOT NULL DEFAULT 0'],
+      ['difficulty', 'REAL NOT NULL DEFAULT 0'],
+      ['lapses', 'INTEGER NOT NULL DEFAULT 0'],
+      ['due_at', 'INTEGER'],
+      ['last_review_at', 'INTEGER']
+    ]
+    for (const [col, def] of additions) {
+      if (!existing.has(col)) {
+        db.exec(`ALTER TABLE progress ADD COLUMN ${col} ${def};`)
+      }
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_progress_due ON progress(book_id, due_at);')
+  }
+
+  private hydrateFsrsFromRow(row: Record<string, unknown>): FsrsCardState | null {
+    const st = Number(row.fsrs_state || 0) as FsrsState
+    const stability = Number(row.stability || 0)
+    const difficulty = Number(row.difficulty || 0)
+    const reps = Number(row.review_count || 0)
+    const lapses = Number(row.lapses || 0)
+    const dueAt = Number(row.due_at || 0)
+    const lastReviewAt = Number(row.last_review_at || 0)
+    if (st > 0 && stability > 0) {
+      return {
+        state: st,
+        stability,
+        difficulty: difficulty > 0 ? difficulty : 5,
+        reps,
+        lapses,
+        dueAt,
+        lastReviewAt: lastReviewAt || Number(row.learned_at || 0)
+      }
+    }
+    // Graceful migration for legacy v1.2.0 rows created before FSRS columns existed
+    const learnedAt = Number(row.learned_at || 0)
+    if (learnedAt > 0) {
+      const mark = String(row.mark || 'familiar')
+      const legacyStab = mark === 'known' ? 10 : 3
+      const legacyDiff = mark === 'known' ? 3.5 : 5
+      const legacyDue =
+        parseYmdToStartTs(row.next_review_ymd ? String(row.next_review_ymd) : null) ||
+        learnedAt + legacyStab * 86_400_000
+      return {
+        state: 2,
+        stability: legacyStab,
+        difficulty: legacyDiff,
+        reps: Math.max(1, reps),
+        lapses,
+        dueAt: legacyDue,
+        lastReviewAt: learnedAt
+      }
+    }
+    return null
   }
 
   close(): void {
@@ -410,7 +462,9 @@ export class LocalVocapDb {
 
     const progRows = db
       .prepare(
-        'SELECT word_id, mark, learned_at, next_review_ymd, fav FROM progress WHERE book_id = ?'
+        `SELECT word_id, mark, learned_at, next_review_ymd, review_count, fav,
+                fsrs_state, stability, difficulty, lapses, due_at, last_review_at
+         FROM progress WHERE book_id = ?`
       )
       .all(bookId) as Array<Record<string, unknown>>
     const marks: Record<string, WordMark> = {}
@@ -419,12 +473,20 @@ export class LocalVocapDb {
     for (const p of progRows) {
       const key = String(p.word_id)
       if (p.mark) marks[key] = p.mark as WordMark
-      if (p.learned_at) {
+      const fsrs = this.hydrateFsrsFromRow(p)
+      const learnedAt = Number(p.learned_at || 0)
+      if (learnedAt > 0 || fsrs) {
+        const mastered = !!(
+          fsrs &&
+          fsrs.state === 2 &&
+          fsrs.stability >= FSRS_MASTERED_STABILITY_DAYS
+        )
         learned[key] = {
-          at: Number(p.learned_at),
+          at: learnedAt,
           mark: (p.mark as WordMark) || 'familiar',
           rd: p.next_review_ymd ? String(p.next_review_ymd) : undefined,
-          st: 3
+          st: mastered ? 4 : 3,
+          fsrs: fsrs || undefined
         }
       }
       if (Number(p.fav) === 1) favs[key] = true
@@ -469,23 +531,28 @@ export class LocalVocapDb {
   }
 
   lookupWord(query: string): DictLookupResult | null {
-    const clean = query.trim()
+    const clean = cleanLookupQuery(query)
     if (!clean) return null
+    const low = clean.toLowerCase()
     const db = this.ensureDb()
     const stmt = db.prepare(
       'SELECT word, us, uk, senses_json FROM words WHERE word_lower = ? ORDER BY length(senses_json) DESC LIMIT 1'
     )
-    for (const cand of stemCandidates(clean.toLowerCase())) {
+    for (const cand of buildLookupCandidates(clean)) {
       const r = stmt.get(cand) as Record<string, unknown> | undefined
       if (r) {
         const senses = safeJson<WordSense[]>(r.senses_json, [])
         if (senses.length || r.us || r.uk) {
+          const w = String(r.word || clean)
+          const wLow = w.toLowerCase()
           return {
             query: clean,
-            word: String(r.word || clean),
+            word: w,
+            lemma: wLow !== low && wLow !== `${low}.` ? wLow : undefined,
             us: String(r.us || ''),
             uk: String(r.uk || ''),
-            senses
+            senses,
+            source: 'local-books'
           }
         }
       }
@@ -493,39 +560,73 @@ export class LocalVocapDb {
     return null
   }
 
-  markWord(wordId: number, mark: WordMark): void {
+  markWord(
+    wordId: number,
+    mark: WordMark,
+    desiredRetention = FSRS_DEFAULT_RETENTION,
+    now = Date.now()
+  ): FsrsScheduleOutcome | null {
     const db = this.ensureDb()
     const wRow = db.prepare('SELECT book_id FROM words WHERE id = ?').get(wordId) as
       { book_id?: number } | undefined
-    if (!wRow?.book_id) return
+    if (!wRow?.book_id) return null
     const bookId = Number(wRow.book_id)
-    const now = Date.now()
     const prev = db
-      .prepare('SELECT learned_at, review_count, fav FROM progress WHERE word_id = ?')
-      .get(wordId) as
-      { learned_at?: number | null; review_count?: number; fav?: number } | undefined
+      .prepare(
+        `SELECT mark, learned_at, next_review_ymd, review_count, fav,
+                fsrs_state, stability, difficulty, lapses, due_at, last_review_at
+         FROM progress WHERE word_id = ?`
+      )
+      .get(wordId) as Record<string, unknown> | undefined
 
-    const isLearnedMark = mark === 'known' || mark === 'familiar'
-    const wasLearnedBefore = !!prev?.learned_at
-    const nextLearnedAt = isLearnedMark ? now : (prev?.learned_at ?? null)
-    const nextReviewYmd = isLearnedMark ? ymdOffset(MARK_SCHEDULE_DAYS[mark] ?? 1) : null
-    const nextReviewCount = Number(prev?.review_count || 0) + (isLearnedMark ? 1 : 0)
+    const prevCard = prev ? this.hydrateFsrsFromRow(prev) : null
+    const outcome = scheduleFsrs(prevCard, mark, desiredRetention, now)
+    const wasGraduatedBefore = !!(prev?.learned_at && Number(prev.learned_at) > 0)
+    const nextLearnedAt = outcome.graduated
+      ? now
+      : prev?.learned_at
+        ? Number(prev.learned_at)
+        : null
 
     db.prepare(
-      `INSERT INTO progress(word_id, book_id, mark, learned_at, next_review_ymd, review_count, fav, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO progress(
+         word_id, book_id, mark, learned_at, next_review_ymd, review_count, fav, updated_at,
+         fsrs_state, stability, difficulty, lapses, due_at, last_review_at
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(word_id) DO UPDATE SET
          mark = excluded.mark,
          learned_at = COALESCE(excluded.learned_at, progress.learned_at),
-         next_review_ymd = COALESCE(excluded.next_review_ymd, progress.next_review_ymd),
+         next_review_ymd = excluded.next_review_ymd,
          review_count = excluded.review_count,
-         updated_at = excluded.updated_at`
-    ).run(wordId, bookId, mark, nextLearnedAt, nextReviewYmd, nextReviewCount, prev?.fav ?? 0, now)
+         updated_at = excluded.updated_at,
+         fsrs_state = excluded.fsrs_state,
+         stability = excluded.stability,
+         difficulty = excluded.difficulty,
+         lapses = excluded.lapses,
+         due_at = excluded.due_at,
+         last_review_at = excluded.last_review_at`
+    ).run(
+      wordId,
+      bookId,
+      mark,
+      nextLearnedAt,
+      outcome.dueYmd,
+      outcome.card.reps,
+      prev?.fav ? Number(prev.fav) : 0,
+      now,
+      outcome.card.state,
+      outcome.card.stability,
+      outcome.card.difficulty,
+      outcome.card.lapses,
+      outcome.card.dueAt,
+      outcome.card.lastReviewAt
+    )
 
-    if (isLearnedMark) {
-      const today = formatYmd(new Date(), '-')
-      const learnInc = wasLearnedBefore ? 0 : 1
-      const reviewInc = wasLearnedBefore ? 1 : 0
+    if (outcome.graduated) {
+      const today = formatYmd(new Date(now), '-')
+      const learnInc = wasGraduatedBefore ? 0 : 1
+      const reviewInc = wasGraduatedBefore ? 1 : 0
       db.prepare(
         `INSERT INTO daily_stats(ymd, learn_num, review_num, duration_ms, signed_in)
          VALUES (?, ?, ?, 0, 1)
@@ -535,6 +636,8 @@ export class LocalVocapDb {
            signed_in = 1`
       ).run(today, learnInc, reviewInc)
     }
+
+    return outcome
   }
 
   toggleFav(wordId: number, on: boolean): boolean {
@@ -754,8 +857,10 @@ export class LocalVocapDb {
     return {
       schema: 'vocap.local-book.v1',
       exportedAt: new Date().toISOString(),
+      code: book.code,
       name: book.name,
       desc: book.desc,
+      sourceFormat: book.source_format || 'json',
       words: words.map((w) => ({
         w: w.word,
         us: w.us,
@@ -777,12 +882,419 @@ export class LocalVocapDb {
         'SELECT ymd, learn_num, review_num, duration_ms, signed_in FROM daily_stats ORDER BY ymd ASC'
       )
       .all()
+    const progress = db
+      .prepare(
+        `SELECT b.code AS book_code, b.name AS book_name, w.word, p.mark, p.learned_at, p.next_review_ymd,
+                p.review_count, p.fav, p.updated_at, p.fsrs_state, p.stability, p.difficulty,
+                p.lapses, p.due_at, p.last_review_at
+         FROM progress p
+         JOIN words w ON w.id = p.word_id
+         JOIN books b ON b.id = p.book_id
+         ORDER BY p.updated_at ASC`
+      )
+      .all()
     return {
-      schema: 'vocap.local-backup.v1',
+      schema: 'vocap.local-backup.v2',
       exportedAt: new Date().toISOString(),
       dailyLearn: this.getDailyLearn(),
       books,
+      progress,
       dailyStats
     }
+  }
+
+  enrichBookWithEcdict(
+    bookId: number,
+    lookupEcdict: (word: string) => DictLookupResult | null
+  ): { checkedCount: number; updatedCount: number } {
+    const db = this.ensureDb()
+    const rows = db
+      .prepare(
+        `SELECT id, word, us, uk, senses_json FROM words
+         WHERE book_id = ? AND (us = '' OR uk = '' OR senses_json = '[]' OR senses_json = '')`
+      )
+      .all(bookId) as Array<Record<string, unknown>>
+
+    if (!rows.length) return { checkedCount: 0, updatedCount: 0 }
+
+    const upd = db.prepare('UPDATE words SET us = ?, uk = ?, senses_json = ? WHERE id = ?')
+    let updatedCount = 0
+
+    db.exec('BEGIN')
+    try {
+      for (const r of rows) {
+        const w = String(r.word || '').trim()
+        if (!w) continue
+        const hit = lookupEcdict(w)
+        if (!hit) continue
+        const curUs = String(r.us || '')
+        const curUk = String(r.uk || '')
+        const curSenses = safeJson<WordSense[]>(r.senses_json, [])
+        const nextUs = curUs || hit.us || hit.uk || ''
+        const nextUk = curUk || hit.uk || hit.us || ''
+        const nextSenses = curSenses.length ? curSenses : hit.senses || []
+        if (nextUs !== curUs || nextUk !== curUk || nextSenses.length !== curSenses.length) {
+          upd.run(nextUs, nextUk, JSON.stringify(nextSenses), Number(r.id))
+          updatedCount += 1
+        }
+      }
+      db.exec('COMMIT')
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK')
+      } catch {
+        // ignore
+      }
+      throw err
+    }
+
+    return { checkedCount: rows.length, updatedCount }
+  }
+
+  addWordToNotebook(params: {
+    word: string
+    us?: string
+    uk?: string
+    senses?: WordSense[]
+    example?: string
+    exampleZh?: string
+  }): { bookId: number; wordId: number; added: boolean; bookName: string } {
+    const cleanW = params.word.trim()
+    if (!cleanW) throw new Error('单词不能为空')
+    const db = this.ensureDb()
+    const now = Date.now()
+    const nbCode = 'LOCAL_NOTEBOOK'
+    const nbName = '我的本地生词本'
+
+    let bookRow = db
+      .prepare('SELECT id, name, word_count FROM books WHERE code = ?')
+      .get(nbCode) as { id?: number; name?: string; word_count?: number } | undefined
+
+    if (!bookRow?.id) {
+      const ins = db
+        .prepare(
+          'INSERT INTO books(code, name, desc, source_format, word_count, has_native_chapters, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 0, ?, ?)'
+        )
+        .run(nbCode, nbName, '随查随收的离线生词本，自动纳入 FSRS 复习队列', 'notebook', now, now)
+      bookRow = { id: Number(ins.lastInsertRowid), name: nbName, word_count: 0 }
+    }
+    const bookId = Number(bookRow.id)
+    const bookName = String(bookRow.name || nbName)
+    const low = cleanW.toLowerCase()
+
+    const existing = db
+      .prepare(
+        'SELECT id, us, uk, senses_json, examples_json FROM words WHERE book_id = ? AND word_lower = ?'
+      )
+      .get(bookId, low) as Record<string, unknown> | undefined
+
+    const nextEx: WordExample[] = params.example?.trim()
+      ? [
+          {
+            e: params.example.trim(),
+            c: (params.exampleZh || '').trim(),
+            b: '语境例句',
+            u: '',
+            i: ''
+          }
+        ]
+      : []
+
+    if (existing?.id) {
+      const curUs = String(existing.us || '')
+      const curUk = String(existing.uk || '')
+      const curSenses = safeJson<WordSense[]>(existing.senses_json, [])
+      const curEx = safeJson<WordExample[]>(existing.examples_json, [])
+      const mergedUs = curUs || params.us || ''
+      const mergedUk = curUk || params.uk || mergedUs
+      const mergedSenses = curSenses.length ? curSenses : params.senses || []
+      const mergedEx = curEx.length ? curEx : nextEx
+      db.prepare(
+        'UPDATE words SET us = ?, uk = ?, senses_json = ?, examples_json = ? WHERE id = ?'
+      ).run(
+        mergedUs,
+        mergedUk,
+        JSON.stringify(mergedSenses),
+        JSON.stringify(mergedEx),
+        Number(existing.id)
+      )
+      return { bookId, wordId: Number(existing.id), added: false, bookName }
+    }
+
+    const nextSeq = Number(bookRow.word_count || 0) + 1
+    const chapName = `Unit ${Math.floor((nextSeq - 1) / 20) + 1}`
+    let chapRow = db
+      .prepare('SELECT id FROM chapters WHERE book_id = ? AND name = ?')
+      .get(bookId, chapName) as { id?: number } | undefined
+    if (!chapRow?.id) {
+      const chapSeq = Math.floor((nextSeq - 1) / 20) + 1
+      const cr = db
+        .prepare('INSERT INTO chapters(book_id, seq, name) VALUES (?, ?, ?)')
+        .run(bookId, chapSeq, chapName)
+      chapRow = { id: Number(cr.lastInsertRowid) }
+    }
+
+    const res = db
+      .prepare(
+        `INSERT INTO words(book_id, chapter_id, seq, word, word_lower, us, uk, senses_json, examples_json, phrases_json, confuse_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]')`
+      )
+      .run(
+        bookId,
+        Number(chapRow.id),
+        nextSeq,
+        cleanW,
+        low,
+        params.us || '',
+        params.uk || params.us || '',
+        JSON.stringify(params.senses || []),
+        JSON.stringify(nextEx)
+      )
+    db.prepare('UPDATE books SET word_count = ?, updated_at = ? WHERE id = ?').run(
+      nextSeq,
+      now,
+      bookId
+    )
+    if (!this.getActiveBookId()) {
+      this.setActiveBookId(bookId)
+    }
+    return { bookId, wordId: Number(res.lastInsertRowid), added: true, bookName }
+  }
+
+  importBackupPayload(payload: Record<string, unknown>): {
+    importedBooks: number
+    mergedProgress: number
+    mergedDays: number
+  } {
+    const schema = String(payload.schema || '')
+    if (!schema.startsWith('vocap.local-backup.') && !Array.isArray(payload.books)) {
+      throw new Error('无效的 Vocap 本地备份文件格式')
+    }
+    const db = this.ensureDb()
+    const now = Date.now()
+    let importedBooks = 0
+    let mergedProgress = 0
+    let mergedDays = 0
+
+    db.exec('BEGIN')
+    try {
+      if (typeof payload.dailyLearn === 'number' && payload.dailyLearn >= 5) {
+        this.setDailyLearn(payload.dailyLearn)
+      }
+
+      const bookIdByCodeOrName = new Map<string, number>()
+      const existingBooks = db.prepare('SELECT id, code, name FROM books').all() as Array<{
+        id: number
+        code: string
+        name: string
+      }>
+      for (const b of existingBooks) {
+        bookIdByCodeOrName.set(`code:${b.code}`, b.id)
+        bookIdByCodeOrName.set(`name:${b.name}`, b.id)
+      }
+
+      const rawBooks = Array.isArray(payload.books) ? payload.books : []
+      for (const rawBook of rawBooks) {
+        if (!rawBook || typeof rawBook !== 'object') continue
+        const bo = rawBook as Record<string, unknown>
+        const bName = String(bo.name || '').trim()
+        const bCode = String(bo.code || '').trim()
+        const bDesc = String(bo.desc || '').trim()
+        const bFmt = String(bo.sourceFormat || 'json')
+        const rawWords = Array.isArray(bo.words) ? bo.words : []
+        if (!bName || !rawWords.length) continue
+
+        let bookId =
+          (bCode ? bookIdByCodeOrName.get(`code:${bCode}`) : undefined) ??
+          bookIdByCodeOrName.get(`name:${bName}`)
+
+        if (!bookId) {
+          const finalCode =
+            bCode ||
+            `LOCAL_${now.toString(36).toUpperCase()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+          const hasCh = rawWords.some(
+            (w) => !!(w && typeof w === 'object' && (w as Record<string, unknown>).chapter)
+          )
+          const insB = db
+            .prepare(
+              'INSERT INTO books(code, name, desc, source_format, word_count, has_native_chapters, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)'
+            )
+            .run(finalCode, bName, bDesc, bFmt, hasCh ? 1 : 0, now, now)
+          bookId = Number(insB.lastInsertRowid)
+          bookIdByCodeOrName.set(`code:${finalCode}`, bookId)
+          bookIdByCodeOrName.set(`name:${bName}`, bookId)
+          importedBooks += 1
+        }
+
+        const existingWords = new Set(
+          (
+            db.prepare('SELECT word_lower FROM words WHERE book_id = ?').all(bookId) as Array<{
+              word_lower: string
+            }>
+          ).map((r) => r.word_lower)
+        )
+        const chapMap = new Map<string, number>()
+        const existingChaps = db
+          .prepare('SELECT id, name FROM chapters WHERE book_id = ?')
+          .all(bookId) as Array<{ id: number; name: string }>
+        for (const ch of existingChaps) chapMap.set(ch.name, ch.id)
+
+        let seq = existingWords.size
+        let chapSeq = existingChaps.length
+        const insChap = db.prepare('INSERT INTO chapters(book_id, seq, name) VALUES (?, ?, ?)')
+        const insWord = db.prepare(
+          `INSERT INTO words(book_id, chapter_id, seq, word, word_lower, us, uk, senses_json, examples_json, phrases_json, confuse_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+
+        for (const rw of rawWords) {
+          if (!rw || typeof rw !== 'object') continue
+          const wo = rw as Record<string, unknown>
+          const w = String(wo.w || '').trim()
+          if (!w) continue
+          const low = w.toLowerCase()
+          if (existingWords.has(low)) continue
+          existingWords.add(low)
+          seq += 1
+
+          const chapName =
+            String(wo.chapter || '').trim() || `Unit ${Math.floor((seq - 1) / 20) + 1}`
+          let chapId = chapMap.get(chapName)
+          if (chapId === undefined) {
+            chapSeq += 1
+            const cr = insChap.run(bookId, chapSeq, chapName)
+            chapId = Number(cr.lastInsertRowid)
+            chapMap.set(chapName, chapId)
+          }
+
+          insWord.run(
+            bookId,
+            chapId,
+            seq,
+            w,
+            low,
+            String(wo.us || ''),
+            String(wo.uk || wo.us || ''),
+            JSON.stringify(Array.isArray(wo.senses) ? wo.senses : []),
+            JSON.stringify(Array.isArray(wo.ex) ? wo.ex : []),
+            JSON.stringify(Array.isArray(wo.phr) ? wo.phr : []),
+            JSON.stringify(Array.isArray(wo.confuse) ? wo.confuse : [])
+          )
+        }
+        db.prepare('UPDATE books SET word_count = ?, updated_at = ? WHERE id = ?').run(
+          seq,
+          now,
+          bookId
+        )
+      }
+
+      // Merge FSRS progress (Last-Write-Wins by updated_at / last_review_at; fav OR-preserved)
+      const rawProg = Array.isArray(payload.progress) ? payload.progress : []
+      const findWord = db.prepare('SELECT id FROM words WHERE book_id = ? AND word_lower = ?')
+      const getLocalProg = db.prepare('SELECT updated_at, fav FROM progress WHERE word_id = ?')
+      const upsertProg = db.prepare(
+        `INSERT INTO progress(
+           word_id, book_id, mark, learned_at, next_review_ymd, review_count, fav, updated_at,
+           fsrs_state, stability, difficulty, lapses, due_at, last_review_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(word_id) DO UPDATE SET
+           mark = excluded.mark,
+           learned_at = excluded.learned_at,
+           next_review_ymd = excluded.next_review_ymd,
+           review_count = excluded.review_count,
+           fav = MAX(progress.fav, excluded.fav),
+           updated_at = excluded.updated_at,
+           fsrs_state = excluded.fsrs_state,
+           stability = excluded.stability,
+           difficulty = excluded.difficulty,
+           lapses = excluded.lapses,
+           due_at = excluded.due_at,
+           last_review_at = excluded.last_review_at`
+      )
+
+      for (const rp of rawProg) {
+        if (!rp || typeof rp !== 'object') continue
+        const po = rp as Record<string, unknown>
+        const bCode = String(po.book_code || '')
+        const bName = String(po.book_name || '')
+        const word = String(po.word || '')
+          .trim()
+          .toLowerCase()
+        if (!word) continue
+        const bookId =
+          (bCode ? bookIdByCodeOrName.get(`code:${bCode}`) : undefined) ??
+          (bName ? bookIdByCodeOrName.get(`name:${bName}`) : undefined)
+        if (!bookId) continue
+        const wRow = findWord.get(bookId, word) as { id?: number } | undefined
+        if (!wRow?.id) continue
+        const wordId = Number(wRow.id)
+        const remoteUpdated = Number(po.updated_at || po.last_review_at || po.learned_at || 0)
+        const localRow = getLocalProg.get(wordId) as
+          { updated_at?: number; fav?: number } | undefined
+        const localUpdated = Number(localRow?.updated_at || 0)
+
+        if (!localRow || remoteUpdated > localUpdated) {
+          upsertProg.run(
+            wordId,
+            bookId,
+            po.mark ? String(po.mark) : null,
+            po.learned_at ? Number(po.learned_at) : null,
+            po.next_review_ymd ? String(po.next_review_ymd) : null,
+            Number(po.review_count || 0),
+            Number(po.fav || 0),
+            remoteUpdated || now,
+            Number(po.fsrs_state || 0),
+            Number(po.stability || 0),
+            Number(po.difficulty || 0),
+            Number(po.lapses || 0),
+            po.due_at ? Number(po.due_at) : null,
+            po.last_review_at ? Number(po.last_review_at) : null
+          )
+          mergedProgress += 1
+        }
+      }
+
+      // Merge daily_stats idempotently (MAX per day prevents double-counting across repeated syncs)
+      const rawStats = Array.isArray(payload.dailyStats) ? payload.dailyStats : []
+      const upsertStat = db.prepare(
+        `INSERT INTO daily_stats(ymd, learn_num, review_num, duration_ms, signed_in)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(ymd) DO UPDATE SET
+           learn_num = MAX(daily_stats.learn_num, excluded.learn_num),
+           review_num = MAX(daily_stats.review_num, excluded.review_num),
+           duration_ms = MAX(daily_stats.duration_ms, excluded.duration_ms),
+           signed_in = MAX(daily_stats.signed_in, excluded.signed_in)`
+      )
+      for (const rs of rawStats) {
+        if (!rs || typeof rs !== 'object') continue
+        const so = rs as Record<string, unknown>
+        const ymd = String(so.ymd || '').trim()
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) continue
+        upsertStat.run(
+          ymd,
+          Number(so.learn_num || 0),
+          Number(so.review_num || 0),
+          Number(so.duration_ms || 0),
+          Number(so.signed_in || 0) ? 1 : 0
+        )
+        mergedDays += 1
+      }
+
+      db.exec('COMMIT')
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK')
+      } catch {
+        // ignore
+      }
+      throw err
+    }
+
+    if (!this.getActiveBookId()) {
+      const books = this.listBooks()
+      if (books.length) this.setActiveBookId(books[0].id)
+    }
+
+    return { importedBooks, mergedProgress, mergedDays }
   }
 }

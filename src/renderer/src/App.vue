@@ -13,6 +13,7 @@ import OverviewDrawer from './components/OverviewDrawer.vue'
 import SettingsDrawer from './components/SettingsDrawer.vue'
 import AiStoryDrawer from './components/AiStoryDrawer.vue'
 import AiLookupDrawer from './components/AiLookupDrawer.vue'
+import WindowResizeHandles from './components/WindowResizeHandles.vue'
 import ToastHost from './components/ToastHost.vue'
 
 const app = useLexisApp()
@@ -22,8 +23,9 @@ watch(
   () => app.state.value?.settings.skin,
   (skin) => {
     const root = document.documentElement
-    root.dataset.skin = skin ?? 'default'
-    root.classList.toggle('dark', skin !== 'dingtalk')
+    const resolved = skin ?? 'default'
+    root.dataset.skin = resolved
+    root.classList.toggle('dark', resolved === 'default')
   },
   { immediate: true }
 )
@@ -41,6 +43,18 @@ const rootStyle = computed(() => {
     '--lexis-card-alpha': String(s?.cardOpacity ?? 0.92)
   }
 })
+
+watch(
+  rootStyle,
+  (vars) => {
+    const root = document.documentElement
+    root.style.setProperty('--lexis-capsule-alpha', vars['--lexis-capsule-alpha'])
+    root.style.setProperty('--lexis-card-alpha', vars['--lexis-card-alpha'])
+    const cardAlpha = Number(vars['--lexis-card-alpha'])
+    root.dataset.lowCardAlpha = Number.isFinite(cardAlpha) && cardAlpha < 0.72 ? 'true' : 'false'
+  },
+  { immediate: true }
+)
 
 function collapseCard(): void {
   void window.api.setCollapsed(true)
@@ -79,6 +93,9 @@ function onAppContextMenu(ev: MouseEvent): void {
       :total-count="app.totalWordsCount.value"
       :fav="app.currentWord.value ? app.isFav(app.currentWord.value.id) : false"
       :paused="app.paused.value"
+      :word-only="!!app.state.value.settings.capsuleWordOnly"
+      :opacity="app.state.value.settings.capsuleOpacity"
+      :text-color="app.state.value.settings.capsuleTextColor"
       :walkman="app.walkman"
       @hover-change="(h) => (app.capsuleHovered.value = h)"
     />
@@ -104,6 +121,8 @@ function onAppContextMenu(ev: MouseEvent): void {
         :daily-goal="app.dailyGoal.value"
         :daily-target="app.dailyTarget.value"
         :learned-today="app.learnedTodayCount.value"
+        :due-review-count="app.dueReviewCount.value"
+        :fsrs-preview="app.currentFsrsPreview.value"
         :daily-completed="app.dailyCompleted.value"
         :signed-in-today="signedInToday"
         :accent="app.state.value.settings.accent"
@@ -112,12 +131,17 @@ function onAppContextMenu(ev: MouseEvent): void {
         :playing-key="app.audio.playingKey.value"
         :ai-config="app.state.value.settings.ai"
         :keybindings="app.state.value.settings.keybindings"
+        :spell-hint-mode="app.state.value.settings.spellHintMode"
+        :spell-sound="app.state.value.settings.spellSound"
+        :is-card-active="!app.collapsed.value && app.activeDrawer.value === 'none'"
         :queue-index="app.idx.value"
         :queue-length="app.queue.value.length"
         :register-esc-handler="app.registerEscHandler"
         @update:mode="app.setMode"
         @update:tab="(t) => (app.tab.value = t)"
         @update:scope="app.setQueueScope"
+        @update:spell-hint-mode="(m) => app.saveSettings({ spellHintMode: m })"
+        @update:spell-sound="(v) => app.saveSettings({ spellSound: v })"
         @reveal="app.revealed.value = true"
         @pick-quiz="app.pickQuizOption"
         @mark="app.markWord"
@@ -185,6 +209,12 @@ function onAppContextMenu(ev: MouseEvent): void {
             app.openWordbook({ initialTab: tab, initialDateFilter: dateFilter || null }, true)
         "
         @open-fav-queue="openFavQueueFromMyContent"
+        @open-spell="
+          () => {
+            app.closeDrawer()
+            app.setMode('spell')
+          }
+        "
         @open-ai-story="app.openAiStory(true)"
         @open-ai-lookup="(tab) => app.openAiLookup('', tab, true)"
         @open-ai-settings="app.openSettingsTab('ai', true)"
@@ -260,6 +290,7 @@ function onAppContextMenu(ev: MouseEvent): void {
               true
             )
         "
+        @toast="app.showToast"
       />
 
       <DashboardDrawer
@@ -346,6 +377,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         v-if="app.activeDrawer.value === 'ai-lookup'"
         :key="app.aiLookupLaunch.value.seq"
         :accent="app.state.value.settings.accent"
+        :ai-enabled="app.state.value.settings.ai?.enabled"
         :initial-text="app.aiLookupLaunch.value.initialText"
         :initial-tab="app.aiLookupLaunch.value.initialTab"
         :show-back="app.drawerStack.value.length > 0"
@@ -382,6 +414,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         :plan="app.state.value.plan"
         :book="app.state.value.book"
         :local-books="app.state.value.localBooks"
+        :fsrs-stats="app.fsrsStats.value"
         :cache="app.state.value.cache"
         :learned-count="app.totalLearnedCount.value"
         :total-count="app.totalWordsCount.value"
@@ -400,6 +433,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         @logout="app.logout"
         @login-success="app.onLoginSuccess"
       />
+      <WindowResizeHandles />
     </template>
 
     <ToastHost

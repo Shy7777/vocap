@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
+  ArrowUpRight,
   Cloud,
   CloudUpload,
   Database,
@@ -27,6 +28,7 @@ import type {
   BookMeta,
   CacheStats,
   DataSourceMode,
+  LocalSyncConfig,
   LocalWordBookMeta,
   ProviderCapabilities,
   SessionPublic,
@@ -34,7 +36,8 @@ import type {
   StudyKeybindings,
   StudyPlan,
   StudyPreferences,
-  TtsConfig
+  TtsConfig,
+  UpdateCheckInfo
 } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import { Badge } from '@renderer/components/ui/badge'
@@ -50,6 +53,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@renderer/components/ui/select'
+import type { FsrsBookStats } from '@shared/fsrs'
 import { formatBytes } from '@renderer/utils/date'
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
 import SkinPicker from './SkinPicker.vue'
@@ -57,6 +61,7 @@ import AiSettingsTab from './AiSettingsTab.vue'
 import TtsSettingsTab from './TtsSettingsTab.vue'
 import StudyKeybindingsCard from './StudyKeybindingsCard.vue'
 import LocalSourcePanel from './LocalSourcePanel.vue'
+import DictSettingsCard from './DictSettingsCard.vue'
 
 const props = defineProps<{
   settings: Settings
@@ -66,6 +71,7 @@ const props = defineProps<{
   plan: StudyPlan | null
   book: BookMeta
   localBooks: LocalWordBookMeta[]
+  fsrsStats?: FsrsBookStats
   cache: CacheStats
   learnedCount: number
   totalCount: number
@@ -252,6 +258,42 @@ function saveKeybindings(kb: StudyKeybindings): void {
   emit('saveSettings', { keybindings: kb })
 }
 
+function saveLocalSync(partial: Partial<LocalSyncConfig>): void {
+  emit('saveSettings', { localSync: { ...props.settings.localSync, ...partial } })
+}
+
+const updateInfo = ref<UpdateCheckInfo | null>(null)
+const checkingUpdate = ref(false)
+const updateCheckedNotice = ref(false)
+
+async function runCheckUpdate(force = false): Promise<void> {
+  if (checkingUpdate.value) return
+  checkingUpdate.value = true
+  updateCheckedNotice.value = false
+  try {
+    const info = await window.api.appCheckUpdate(force)
+    if (info) {
+      updateInfo.value = info
+      if (force && !info.hasUpdate) {
+        updateCheckedNotice.value = true
+        setTimeout(() => {
+          updateCheckedNotice.value = false
+        }, 2500)
+      }
+    }
+  } catch {
+    // silent
+  } finally {
+    checkingUpdate.value = false
+  }
+}
+
+function openReleaseUrl(): void {
+  if (updateInfo.value?.releaseUrl) {
+    void window.api.openExternal(updateInfo.value.releaseUrl)
+  }
+}
+
 function resetPos(): void {
   void window.api.resetPosition()
 }
@@ -259,6 +301,12 @@ function resetPos(): void {
 function quitApp(): void {
   void window.api.quitApp()
 }
+
+onMounted(() => {
+  if (props.settings.checkUpdates !== false) {
+    void runCheckUpdate(false)
+  }
+})
 
 onUnmounted(() => {
   if (countdownTimer) clearInterval(countdownTimer)
@@ -294,7 +342,12 @@ onUnmounted(() => {
             <Database v-if="showRail" />
             词源
           </TabsTrigger>
-          <TabsTrigger value="window" data-settings-tab="window" class="px-1 text-[11.5px]">
+          <TabsTrigger
+            value="window"
+            data-settings-tab="window"
+            data-act="settings-tab-window"
+            class="px-1 text-[11.5px]"
+          >
             <Monitor v-if="showRail" />
             窗口外观
           </TabsTrigger>
@@ -363,9 +416,15 @@ onUnmounted(() => {
             <LocalSourcePanel
               :books="localBooks"
               :active-book="book"
+              :fsrs-retention="settings.fsrsRetention ?? 0.9"
+              :fsrs-queue-order="settings.fsrsQueueOrder ?? 'mix'"
+              :fsrs-stats="fsrsStats"
+              :local-sync="settings.localSync"
               @switch-book="(id) => emit('switchLocalBook', id)"
               @delete-book="(id) => emit('deleteLocalBook', id)"
               @imported="(st) => emit('localImported', st)"
+              @update-fsrs="(partial) => emit('saveSettings', partial)"
+              @update-local-sync="saveLocalSync"
             />
           </template>
 
@@ -592,6 +651,42 @@ onUnmounted(() => {
                 @value-commit="(v) => onOpacityCommit('cardOpacity', v)"
               />
             </div>
+
+            <div class="space-y-1.5 border-t border-line-soft pt-2.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-medium text-foreground">胶囊文字配色</span>
+                <span class="text-[10px] text-muted-foreground">
+                  {{
+                    (settings.capsuleTextColor ?? 'auto') === 'auto'
+                      ? '浅色低透明自动切亮白'
+                      : settings.capsuleTextColor === 'light'
+                        ? '始终高对比亮白字'
+                        : '始终深黑字（适配浅底）'
+                  }}
+                </span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button
+                  v-for="opt in [
+                    { id: 'auto', label: '自动' },
+                    { id: 'light', label: '亮白字' },
+                    { id: 'dark', label: '深黑字' }
+                  ] as const"
+                  :key="opt.id"
+                  type="button"
+                  :data-capsule-text-opt="opt.id"
+                  class="rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                  :class="
+                    (settings.capsuleTextColor ?? 'auto') === opt.id
+                      ? 'border-primary/50 bg-primary/15 text-primary'
+                      : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
+                  "
+                  @click="emit('saveSettings', { capsuleTextColor: opt.id })"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
           </Card>
 
           <Card class="divide-y divide-line-soft overflow-hidden">
@@ -619,6 +714,48 @@ onUnmounted(() => {
               <Switch
                 :model-value="settings.passThrough"
                 @update:model-value="(v) => emit('saveSettings', { passThrough: !!v })"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">极简摸鱼模式（胶囊仅显英文）</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  收起态隐藏音标与中文释义，只展示轻量英文单词
+                </div>
+              </div>
+              <Switch
+                data-act="toggle-capsule-word-only"
+                :model-value="!!settings.capsuleWordOnly"
+                @update:model-value="(v) => emit('saveSettings', { capsuleWordOnly: !!v })"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">随身听全局媒体热键</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  切不出窗口时用 {{ isMac ? '⌘⌥Space / ← / →' : 'Ctrl+Alt+Space / ← / →' }} 控播切词
+                </div>
+              </div>
+              <Switch
+                data-act="toggle-walkman-hotkeys"
+                :model-value="!!settings.walkmanGlobalHotkeys"
+                @update:model-value="(v) => emit('saveSettings', { walkmanGlobalHotkeys: !!v })"
+              />
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">启动静默检查更新</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  有新版仅在底部与托盘显示柔和徽章，绝不弹窗打扰
+                </div>
+              </div>
+              <Switch
+                data-act="toggle-check-updates"
+                :model-value="settings.checkUpdates !== false"
+                @update:model-value="(v) => emit('saveSettings', { checkUpdates: !!v })"
               />
             </div>
 
@@ -777,6 +914,15 @@ onUnmounted(() => {
               }}</Badge>
             </div>
             <div class="flex items-center justify-between px-3 py-2.5">
+              <span class="flex items-center gap-1.5 text-muted-foreground">
+                <Keyboard class="h-3.5 w-3.5 text-primary" />
+                剪贴板极速查词 / AI 精讲
+              </span>
+              <Badge variant="outline" class="font-mono">{{
+                isMac ? '⌘⇧E' : 'Ctrl+Shift+E'
+              }}</Badge>
+            </div>
+            <div class="flex items-center justify-between px-3 py-2.5">
               <span class="text-muted-foreground">
                 复位到右下角 ({{ isMac ? '⌘⇧L' : 'Ctrl+Shift+L' }})
               </span>
@@ -792,9 +938,15 @@ onUnmounted(() => {
           </Card>
         </TabsContent>
 
-        <!-- Tab 3: Study Preferences (POST 2/report/bb/preference) -->
+        <!-- Tab 3: Study Preferences & General Dictionary -->
         <TabsContent value="prefs" class="space-y-3">
+          <DictSettingsCard
+            :online-dict-fallback="settings.onlineDictFallback ?? true"
+            @update:online-dict-fallback="(v) => emit('saveSettings', { onlineDictFallback: v })"
+          />
+
           <div
+            v-if="!isLocal"
             class="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/[0.07] px-3 py-2 text-[11px]"
           >
             <span class="flex items-center gap-1.5 text-foreground/90">
@@ -839,16 +991,41 @@ onUnmounted(() => {
       </div>
     </Tabs>
 
-    <!-- Persistent Footer with Version & Quit App -->
-    <div class="flex items-center justify-between border-t border-line bg-footer px-4 py-2.5">
-      <span class="font-mono text-[11px] text-muted-foreground">
-        Vocap {{ appVersion ? `v${appVersion}` : '' }}
-      </span>
+    <!-- Persistent Footer with Version, Silent Update Badge & Quit App -->
+    <div class="flex items-center justify-between gap-2 border-t border-line bg-footer px-4 py-2.5">
+      <div class="flex min-w-0 items-center gap-1.5">
+        <span class="font-mono text-[11px] text-muted-foreground">
+          Vocap {{ appVersion ? `v${appVersion}` : '' }}
+        </span>
+        <button
+          v-if="updateInfo?.hasUpdate"
+          type="button"
+          data-act="update-badge"
+          class="inline-flex items-center gap-0.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+          title="点击前往 GitHub Releases 下载新版"
+          @click="openReleaseUrl"
+        >
+          <span>新版 v{{ updateInfo.latestVersion }}</span>
+          <ArrowUpRight class="h-2.5 w-2.5" />
+        </button>
+        <button
+          v-else
+          type="button"
+          data-act="check-update-btn"
+          class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-muted-foreground/80 hover:bg-item-hover hover:text-foreground cursor-pointer"
+          title="静默检查 GitHub 新版本"
+          :disabled="checkingUpdate"
+          @click="runCheckUpdate(true)"
+        >
+          <RefreshCw class="h-2.5 w-2.5" :class="checkingUpdate ? 'animate-spin' : ''" />
+          <span v-if="updateCheckedNotice" class="text-emerald-400">已是最新</span>
+        </button>
+      </div>
       <Button
         variant="outline"
         size="xs"
         data-act="quit-app"
-        class="h-7 border-rose-500/25 bg-rose-500/[0.08] px-2.5 text-rose-300 hover:border-rose-400/50 hover:bg-rose-500/20 hover:text-rose-200"
+        class="h-7 shrink-0 border-rose-500/25 bg-rose-500/[0.08] px-2.5 text-rose-300 hover:border-rose-400/50 hover:bg-rose-500/20 hover:text-rose-200"
         :title="`退出 Vocap (${isMac ? '⌘Q' : 'Ctrl+Q'})`"
         @click="quitApp"
       >

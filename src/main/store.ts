@@ -95,14 +95,35 @@ export const DEFAULT_KEYBINDINGS: Settings['keybindings'] = {
   nextTab: ''
 }
 
+export const DEFAULT_LOCAL_SYNC: Settings['localSync'] = {
+  mode: 'off',
+  webdavUrl: 'https://dav.jianguoyun.com/dav/Vocap/',
+  webdavUser: '',
+  webdavFile: 'vocap-sync.json',
+  folderPath: '',
+  lastSyncAt: 0
+}
+
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 9,
+  settingsVersion: 14,
   skin: 'default',
   dataSource: 'cloud',
+  fsrsRetention: 0.9,
+  fsrsQueueOrder: 'mix',
+  onlineDictFallback: true,
+  spellHintMode: 'first',
+  spellSound: true,
+  capsuleWordOnly: false,
+  walkmanGlobalHotkeys: false,
+  checkUpdates: true,
+  localSync: { ...DEFAULT_LOCAL_SYNC },
   passThrough: false,
   hoverExpand: false,
   capsuleOpacity: 0.82,
   cardOpacity: 0.92,
+  capsuleTextColor: 'auto',
+  cardWidth: 420,
+  cardHeight: 640,
   interval: 8,
   accent: 'US',
   exRate: 1,
@@ -226,16 +247,23 @@ export class VocapStore {
   }
 
   load(): void {
-    const rawSettings = this.readJson<Partial<Settings>>('settings.json', {})
+    const rawSettings = this.readJson<Partial<Settings> & { theme?: string }>('settings.json', {})
+    const { theme: legacyTheme, ...cleanRaw } = rawSettings
+    const resolvedSkin = cleanRaw.skin
+      ? resolveSkin(cleanRaw.skin)
+      : legacyTheme === 'light'
+        ? 'light'
+        : 'default'
     this.settings = {
       ...DEFAULT_SETTINGS,
-      ...rawSettings,
-      skin: resolveSkin(rawSettings.skin),
-      walkman: { ...DEFAULT_WALKMAN, ...(rawSettings.walkman || {}) },
-      dictation: { ...DEFAULT_DICTATION, ...(rawSettings.dictation || {}) },
-      ai: { ...DEFAULT_AI_CONFIG, ...(rawSettings.ai || {}) },
-      tts: { ...DEFAULT_TTS_CONFIG, ...(rawSettings.tts || {}) },
-      keybindings: { ...DEFAULT_KEYBINDINGS, ...(rawSettings.keybindings || {}) }
+      ...cleanRaw,
+      skin: resolvedSkin,
+      walkman: { ...DEFAULT_WALKMAN, ...(cleanRaw.walkman || {}) },
+      dictation: { ...DEFAULT_DICTATION, ...(cleanRaw.dictation || {}) },
+      ai: { ...DEFAULT_AI_CONFIG, ...(cleanRaw.ai || {}) },
+      tts: { ...DEFAULT_TTS_CONFIG, ...(cleanRaw.tts || {}) },
+      keybindings: { ...DEFAULT_KEYBINDINGS, ...(cleanRaw.keybindings || {}) },
+      localSync: { ...DEFAULT_LOCAL_SYNC, ...(cleanRaw.localSync || {}) }
     }
     const ver = Number(rawSettings.settingsVersion ?? 1)
     let migrated = false
@@ -277,8 +305,61 @@ export class VocapStore {
       }
       migrated = true
     }
+    if (ver < 10) {
+      if (
+        typeof rawSettings.fsrsRetention !== 'number' ||
+        rawSettings.fsrsRetention < 0.75 ||
+        rawSettings.fsrsRetention > 0.97
+      ) {
+        this.settings.fsrsRetention = 0.9
+      }
+      if (
+        rawSettings.fsrsQueueOrder !== 'mix' &&
+        rawSettings.fsrsQueueOrder !== 'review-first' &&
+        rawSettings.fsrsQueueOrder !== 'new-first'
+      ) {
+        this.settings.fsrsQueueOrder = 'mix'
+      }
+      migrated = true
+    }
+    if (ver < 11) {
+      if (typeof rawSettings.onlineDictFallback !== 'boolean') {
+        this.settings.onlineDictFallback = true
+      }
+      migrated = true
+    }
+    if (ver < 12) {
+      if (
+        rawSettings.spellHintMode !== 'first' &&
+        rawSettings.spellHintMode !== 'skeleton' &&
+        rawSettings.spellHintMode !== 'blind'
+      ) {
+        this.settings.spellHintMode = 'first'
+      }
+      if (typeof rawSettings.spellSound !== 'boolean') {
+        this.settings.spellSound = true
+      }
+      migrated = true
+    }
+    if (ver < 13) {
+      if (typeof rawSettings.capsuleWordOnly !== 'boolean') {
+        this.settings.capsuleWordOnly = false
+      }
+      if (typeof rawSettings.walkmanGlobalHotkeys !== 'boolean') {
+        this.settings.walkmanGlobalHotkeys = false
+      }
+      if (typeof rawSettings.checkUpdates !== 'boolean') {
+        this.settings.checkUpdates = true
+      }
+      this.settings.localSync = { ...DEFAULT_LOCAL_SYNC, ...(rawSettings.localSync || {}) }
+      migrated = true
+    }
+    if (ver < 14) {
+      this.settings.skin = resolvedSkin
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 9
+      this.settings.settingsVersion = 14
       this.saveSettings()
     }
 

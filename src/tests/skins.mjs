@@ -71,7 +71,7 @@ function checkSwitch(from, to) {
   assert.ok(report, result.stdout + result.stderr)
   assert.deepEqual(JSON.parse(report), {
     selected: to,
-    primary: to === 'dingtalk' ? '#0089ff' : '#ff9f2e',
+    primary: to === 'dingtalk' ? '#0089ff' : to === 'light' ? '#d97706' : '#ff9f2e',
     orientation: to === 'dingtalk' ? 'vertical' : 'horizontal'
   })
   const saved = JSON.parse(readFileSync(settings, 'utf8'))
@@ -83,11 +83,14 @@ function checkSwitch(from, to) {
 try {
   const legacy = { settingsVersion: 5, cardOpacity: 0.77, cloudWriteSync: false }
   writeFileSync(settings, JSON.stringify(legacy))
-  checkSwitch('default', 'dingtalk')
+  checkSwitch('default', 'light')
+  checkSwitch('light', 'dingtalk')
   checkSwitch('dingtalk', 'default')
+  writeFileSync(settings, JSON.stringify({ ...legacy, theme: 'light' }))
+  checkSwitch('light', 'default')
   writeFileSync(settings, JSON.stringify({ ...legacy, skin: 'unknown' }))
   checkSwitch('default', 'dingtalk')
-  console.log('Skin switching, persistence and fallback passed.')
+  console.log('Skin switching, persistence, legacy migration and fallback passed.')
 } finally {
   rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
 }

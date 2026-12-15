@@ -51,7 +51,7 @@ export function useWindowDrag() {
     const target = ev.target as HTMLElement | null
     if (
       target?.closest(
-        'button, a, input, textarea, select, [role="tab"], [role="switch"], [data-no-drag]'
+        'button, a, input, textarea, select, [role="tab"], [role="switch"], [data-no-drag], [data-resize-edge]'
       )
     ) {
       return

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Skin } from '@shared/skins'
 import {
   BarChart3,
@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Headphones,
+  Keyboard,
   Library,
   Plus,
   Settings as SettingsIcon,
@@ -21,7 +22,9 @@ import type {
   BookMeta,
   DataSourceMode,
   DetailTab,
+  FsrsPreviewMap,
   QueueScope,
+  SpellHintMode,
   StudyKeybindings,
   StudyMode,
   WordDetail,
@@ -37,6 +40,7 @@ import { formatKeyLabel, normalizeKeybindings } from '@renderer/utils/keybinding
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
 import WordDetailTabs from './WordDetailTabs.vue'
 import QuizPanel from './QuizPanel.vue'
+import SpellPanel from './SpellPanel.vue'
 
 const props = defineProps<{
   skin: Skin
@@ -57,6 +61,8 @@ const props = defineProps<{
   dailyGoal: number
   dailyTarget: number
   learnedToday: number
+  dueReviewCount?: number
+  fsrsPreview?: FsrsPreviewMap | null
   dailyCompleted: boolean
   signedInToday: boolean
   accent: AccentType
@@ -65,6 +71,9 @@ const props = defineProps<{
   playingKey: string | null
   aiConfig?: AiConfig
   keybindings?: StudyKeybindings
+  spellHintMode?: SpellHintMode
+  spellSound?: boolean
+  isCardActive?: boolean
   queueIndex: number
   queueLength: number
   registerEscHandler?: (fn: () => boolean) => () => void
@@ -74,6 +83,8 @@ const emit = defineEmits<{
   'update:mode': [mode: StudyMode]
   'update:tab': [tab: DetailTab]
   'update:scope': [scope: QueueScope]
+  'update:spellHintMode': [mode: SpellHintMode]
+  'update:spellSound': [enabled: boolean]
   reveal: []
   pickQuiz: [index: number]
   mark: [mark: WordMark]
@@ -128,6 +139,12 @@ const phoneticButtons = computed(() => {
 const scopeLabel = computed(() => {
   if (props.queueScope === 'daily') {
     if (props.dailyCompleted) return `今日已完成 ${props.learnedToday}/${props.dailyTarget} ✓`
+    if (props.dataSource === 'local' && (props.dueReviewCount || 0) > 0) {
+      if (props.learnedToday >= props.dailyTarget) {
+        return `待复习 ${props.dueReviewCount}`
+      }
+      return `复习 ${props.dueReviewCount} · 新 ${props.learnedToday}/${props.dailyTarget}`
+    }
     return `今日 ${props.learnedToday}/${props.dailyTarget}`
   }
   if (props.queueScope === 'favs') return `收藏 ${props.favCount}`
@@ -153,6 +170,14 @@ const isMac = computed(
 const kb = computed(() => normalizeKeybindings(props.keybindings))
 const keyHint = (action: keyof Omit<StudyKeybindings, 'preset'>, compact = true): string =>
   formatKeyLabel(kb.value[action], isMac.value, compact)
+const spellSolved = ref(false)
+watch(
+  () => [props.word?.id, props.mode],
+  () => {
+    spellSolved.value = false
+  }
+)
+
 const stackMarkHints = computed(() =>
   (['known', 'familiar', 'fuzzy', 'unknown', 'next'] as const).some(
     (action) => keyHint(action).length > 2
@@ -277,7 +302,14 @@ const stackMarkHints = computed(() =>
 
       <!-- Word Hero -->
       <div v-if="word">
-        <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+        <div
+          v-if="mode === 'spell' && !spellSolved"
+          class="flex items-center gap-2 py-0.5 text-foreground/90"
+        >
+          <Keyboard class="h-5 w-5 text-primary shrink-0" />
+          <span class="text-base font-semibold tracking-tight">随手拼 · 盲打拼写</span>
+        </div>
+        <div v-else class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <h1
             class="text-[28px] font-bold tracking-tight leading-tight text-foreground select-text"
           >
@@ -323,13 +355,14 @@ const stackMarkHints = computed(() =>
     <!-- Daily plan completed banner -->
     <div
       v-if="word && dailyCompleted && queueScope === 'daily'"
-      class="mx-4 mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1.5"
+      data-banner="daily-completed"
+      class="mx-4 mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1.5"
     >
-      <span class="flex items-center gap-1.5 text-[11px] font-medium text-emerald-200 truncate">
+      <span class="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-emerald-200">
         <CheckCheck class="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-        今日新学计划已完成（{{ learnedToday }} 词）
+        <span class="truncate">今日新学计划已完成（{{ learnedToday }} 词）</span>
       </span>
-      <div class="flex items-center gap-1 shrink-0">
+      <div class="ml-auto flex flex-wrap items-center gap-1 shrink-0">
         <Button
           variant="outline"
           size="xs"
@@ -367,16 +400,32 @@ const stackMarkHints = computed(() =>
         :model-value="mode"
         @update:model-value="(val) => emit('update:mode', val as StudyMode)"
       >
-        <TabsList class="grid w-full grid-cols-3">
+        <TabsList class="grid w-full grid-cols-4">
           <TabsTrigger value="browse" data-mode="browse">浏览</TabsTrigger>
           <TabsTrigger value="recall" data-mode="recall">回忆</TabsTrigger>
           <TabsTrigger value="quiz" data-mode="quiz">四选一</TabsTrigger>
+          <TabsTrigger value="spell" data-mode="spell">拼写</TabsTrigger>
         </TabsList>
       </Tabs>
     </div>
 
     <!-- Main Body -->
     <QuizPanel v-if="mode === 'quiz' && word" :quiz="quiz" @pick="(i) => emit('pickQuiz', i)" />
+    <SpellPanel
+      v-else-if="mode === 'spell' && word"
+      :word="word"
+      :detail="detail"
+      :accent="accent"
+      :hint-mode="spellHintMode || 'first'"
+      :sound-enabled="spellSound !== false"
+      :fsrs-preview="fsrsPreview"
+      :active="!!isCardActive"
+      @complete="(m) => emit('mark', m)"
+      @play-word="(acc) => emit('playWord', acc)"
+      @update:hint-mode="(m) => emit('update:spellHintMode', m)"
+      @update:sound-enabled="(v) => emit('update:spellSound', v)"
+      @update:solved="(v) => (spellSolved = v)"
+    />
     <WordDetailTabs
       v-else-if="word"
       :word="word"
@@ -460,8 +509,8 @@ const stackMarkHints = computed(() =>
       </template>
     </div>
 
-    <!-- Footer Mark Bar -->
-    <div v-if="word" class="border-t border-line bg-footer px-3.5 py-2.5">
+    <!-- Footer Mark Bar (hidden in Spell mode where SpellPanel handles settlement) -->
+    <div v-if="word && mode !== 'spell'" class="border-t border-line bg-footer px-3.5 py-2.5">
       <div
         class="grid grid-cols-5 gap-1.5"
         :class="{ 'lexis-long-hints': showRail && stackMarkHints }"
@@ -470,59 +519,100 @@ const stackMarkHints = computed(() =>
           variant="outline"
           size="sm"
           data-mark="known"
-          class="h-8 gap-1 px-1 border-emerald-500/20 bg-emerald-500/[0.08] text-emerald-300 hover:border-emerald-400/40 hover:bg-emerald-500/20"
-          :title="`熟 (+7天${kb.known ? `, 快捷键 ${keyHint('known', false)}` : ''})`"
+          class="px-1 border-emerald-500/20 bg-emerald-500/[0.08] text-emerald-300 hover:border-emerald-400/40 hover:bg-emerald-500/20"
+          :class="fsrsPreview ? 'h-10 flex-col gap-0 py-0.5' : 'h-8 gap-1'"
+          :title="`熟 (${fsrsPreview ? `FSRS ${fsrsPreview.known.label}后复习` : '+7天'}${kb.known ? `, 快捷键 ${keyHint('known', false)}` : ''})`"
           @click="emit('mark', 'known')"
         >
-          <span>熟</span>
-          <kbd v-if="keyHint('known')" class="font-mono text-[9.5px] opacity-60">{{
-            keyHint('known')
-          }}</kbd>
+          <span class="flex items-center gap-0.5 leading-tight">
+            <span>熟</span>
+            <kbd v-if="keyHint('known')" class="font-mono text-[9px] opacity-60">{{
+              keyHint('known')
+            }}</kbd>
+          </span>
+          <span
+            v-if="fsrsPreview"
+            data-fsrs-hint="known"
+            class="font-mono text-[9px] leading-tight text-emerald-300/75"
+          >
+            {{ fsrsPreview.known.label }}
+          </span>
         </Button>
         <Button
           variant="outline"
           size="sm"
           data-mark="familiar"
-          class="h-8 gap-1 px-1 border-sky-500/20 bg-sky-500/[0.08] text-sky-300 hover:border-sky-400/40 hover:bg-sky-500/20"
-          :title="`认识 (+1天${kb.familiar ? `, 快捷键 ${keyHint('familiar', false)}` : ''})`"
+          class="px-1 border-sky-500/20 bg-sky-500/[0.08] text-sky-300 hover:border-sky-400/40 hover:bg-sky-500/20"
+          :class="fsrsPreview ? 'h-10 flex-col gap-0 py-0.5' : 'h-8 gap-1'"
+          :title="`认识 (${fsrsPreview ? `FSRS ${fsrsPreview.familiar.label}后复习` : '+1天'}${kb.familiar ? `, 快捷键 ${keyHint('familiar', false)}` : ''})`"
           @click="emit('mark', 'familiar')"
         >
-          <span>认识</span>
-          <kbd v-if="keyHint('familiar')" class="font-mono text-[9.5px] opacity-60">{{
-            keyHint('familiar')
-          }}</kbd>
+          <span class="flex items-center gap-0.5 leading-tight">
+            <span>认识</span>
+            <kbd v-if="keyHint('familiar')" class="font-mono text-[9px] opacity-60">{{
+              keyHint('familiar')
+            }}</kbd>
+          </span>
+          <span
+            v-if="fsrsPreview"
+            data-fsrs-hint="familiar"
+            class="font-mono text-[9px] leading-tight text-sky-300/75"
+          >
+            {{ fsrsPreview.familiar.label }}
+          </span>
         </Button>
         <Button
           variant="outline"
           size="sm"
           data-mark="fuzzy"
-          class="h-8 gap-1 px-1 border-amber-500/20 bg-amber-500/[0.08] text-amber-300 hover:border-amber-400/40 hover:bg-amber-500/20"
-          :title="`模糊 (队尾重练${kb.fuzzy ? `, 快捷键 ${keyHint('fuzzy', false)}` : ''})`"
+          class="px-1 border-amber-500/20 bg-amber-500/[0.08] text-amber-300 hover:border-amber-400/40 hover:bg-amber-500/20"
+          :class="fsrsPreview ? 'h-10 flex-col gap-0 py-0.5' : 'h-8 gap-1'"
+          :title="`模糊 (${fsrsPreview ? (fsrsPreview.fuzzy.graduated ? `FSRS ${fsrsPreview.fuzzy.label}后复习` : '稍后巩固') : '队尾重练'}${kb.fuzzy ? `, 快捷键 ${keyHint('fuzzy', false)}` : ''})`"
           @click="emit('mark', 'fuzzy')"
         >
-          <span>模糊</span>
-          <kbd v-if="keyHint('fuzzy')" class="font-mono text-[9.5px] opacity-60">{{
-            keyHint('fuzzy')
-          }}</kbd>
+          <span class="flex items-center gap-0.5 leading-tight">
+            <span>模糊</span>
+            <kbd v-if="keyHint('fuzzy')" class="font-mono text-[9px] opacity-60">{{
+              keyHint('fuzzy')
+            }}</kbd>
+          </span>
+          <span
+            v-if="fsrsPreview"
+            data-fsrs-hint="fuzzy"
+            class="font-mono text-[9px] leading-tight text-amber-300/75"
+          >
+            {{ fsrsPreview.fuzzy.label }}
+          </span>
         </Button>
         <Button
           variant="outline"
           size="sm"
           data-mark="unknown"
-          class="h-8 gap-0.5 px-1 border-rose-500/20 bg-rose-500/[0.08] text-rose-300 hover:border-rose-400/40 hover:bg-rose-500/20"
-          :title="`不认识 (队尾重练${kb.unknown ? `, 快捷键 ${keyHint('unknown', false)}` : ''})`"
+          class="px-1 border-rose-500/20 bg-rose-500/[0.08] text-rose-300 hover:border-rose-400/40 hover:bg-rose-500/20"
+          :class="fsrsPreview ? 'h-10 flex-col gap-0 py-0.5' : 'h-8 gap-0.5'"
+          :title="`不认识 (${fsrsPreview ? '稍后重练' : '队尾重练'}${kb.unknown ? `, 快捷键 ${keyHint('unknown', false)}` : ''})`"
           @click="emit('mark', 'unknown')"
         >
-          <span>不认识</span>
-          <kbd v-if="keyHint('unknown')" class="font-mono text-[9px] opacity-60">{{
-            keyHint('unknown')
-          }}</kbd>
+          <span class="flex items-center gap-0.5 leading-tight">
+            <span>不认识</span>
+            <kbd v-if="keyHint('unknown')" class="font-mono text-[9px] opacity-60">{{
+              keyHint('unknown')
+            }}</kbd>
+          </span>
+          <span
+            v-if="fsrsPreview"
+            data-fsrs-hint="unknown"
+            class="font-mono text-[9px] leading-tight text-rose-300/75"
+          >
+            {{ fsrsPreview.unknown.label }}
+          </span>
         </Button>
         <Button
           variant="soft"
           size="sm"
           data-mark="next"
-          class="h-8 gap-0.5 px-1 font-semibold"
+          class="gap-0.5 px-1 font-semibold"
+          :class="fsrsPreview ? 'h-10' : 'h-8'"
           :title="`下一词 (${kb.next ? keyHint('next', false) : 'Enter / →'})`"
           @click="emit('next')"
         >

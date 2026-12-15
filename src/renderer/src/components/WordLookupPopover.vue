@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Volume2, X } from '@lucide/vue'
-import type { AccentType, DictLookupResult } from '@shared/types'
+import { ref, watch } from 'vue'
+import { BookmarkCheck, BookmarkPlus, Volume2, X } from '@lucide/vue'
+import type { AccentType, DictLookupResult, DictLookupSource } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import { Card } from '@renderer/components/ui/card'
 
-defineProps<{
+const props = defineProps<{
   lookedUp: DictLookupResult | null
   loading?: boolean
 }>()
@@ -13,13 +14,50 @@ const emit = defineEmits<{
   close: []
   speak: [text: string, key: string, lemma?: string, accentOverride?: AccentType]
 }>()
+
+const SOURCE_LABELS: Record<DictLookupSource, string> = {
+  book: '词书',
+  'local-books': '本地词库',
+  ecdict: 'ECDICT 离线',
+  cloud: '云端词典',
+  youdao: '有道词典'
+}
+
+const saving = ref(false)
+const savedState = ref<'idle' | 'added' | 'exists'>('idle')
+
+watch(
+  () => props.lookedUp?.query,
+  () => {
+    savedState.value = 'idle'
+    saving.value = false
+  }
+)
+
+async function addToLocalNotebook(): Promise<void> {
+  if (!props.lookedUp || saving.value) return
+  saving.value = true
+  try {
+    const res = await window.api.localAddWord({
+      word: props.lookedUp.word || props.lookedUp.query,
+      us: props.lookedUp.us,
+      uk: props.lookedUp.uk,
+      senses: (props.lookedUp.senses || []).map((s) => ({ p: s.p || '', i: s.i || '' }))
+    })
+    if (res.ok) {
+      savedState.value = res.added ? 'added' : 'exists'
+    }
+  } finally {
+    saving.value = false
+  }
+}
 </script>
 
 <template>
   <Card
     v-if="lookedUp"
     data-panel="word-lookup-popover"
-    class="lexis-popover sticky bottom-0 z-10 border-primary/35 bg-[#151720]/96 p-3 shadow-xl backdrop-blur-md"
+    class="lexis-popover sticky bottom-0 z-10 border-primary/35 bg-popover/96 p-3 shadow-xl backdrop-blur-md"
   >
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0 flex-1">
@@ -48,6 +86,32 @@ const emit = defineEmits<{
             <span>美</span>
             <Volume2 class="h-2.5 w-2.5 text-primary" />
           </button>
+          <span
+            v-if="lookedUp.source"
+            data-lookup-source="true"
+            class="rounded bg-contrast/[0.06] px-1.5 py-0.5 text-[9.5px] text-muted-foreground/85"
+          >
+            {{ SOURCE_LABELS[lookedUp.source] }}
+          </span>
+          <button
+            type="button"
+            data-act="popover-add-local-word"
+            :disabled="saving || savedState !== 'idle'"
+            class="inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer disabled:cursor-default"
+            :class="
+              savedState !== 'idle'
+                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                : 'border-contrast/12 bg-contrast/[0.05] text-muted-foreground hover:border-primary/40 hover:text-primary'
+            "
+            title="加入本地 FSRS 生词本（随时切换本地模式复习）"
+            @click="addToLocalNotebook"
+          >
+            <BookmarkCheck v-if="savedState !== 'idle'" class="h-2.5 w-2.5" />
+            <BookmarkPlus v-else class="h-2.5 w-2.5" />
+            <span>{{
+              savedState === 'added' ? '已入本' : savedState === 'exists' ? '已在生词本' : '生词本'
+            }}</span>
+          </button>
         </div>
         <div v-if="lookedUp.senses.length" class="mt-1.5 space-y-0.5">
           <div
@@ -64,7 +128,7 @@ const emit = defineEmits<{
           {{ lookedUp.error }}
         </p>
         <p v-else class="mt-1 text-[11px] text-muted-foreground">
-          已尝试播放官方发音（词库未收录该词）
+          已尝试播放发音（当前词库未收录该词）
         </p>
       </div>
       <Button variant="ghost" size="icon-sm" class="h-6 w-6 shrink-0" @click="emit('close')">

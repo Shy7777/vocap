@@ -9,7 +9,7 @@ const emit = defineEmits<{ 'update:modelValue': [skin: Skin] }>()
 <template>
   <fieldset>
     <legend class="mb-2 text-xs font-medium">界面皮肤</legend>
-    <div class="grid grid-cols-2 gap-2.5">
+    <div class="grid grid-cols-3 gap-2">
       <label
         v-for="{ id, label } in SKINS"
         :key="id"
@@ -53,34 +53,46 @@ const emit = defineEmits<{ 'update:modelValue': [skin: Skin] }>()
   outline-offset: 2px;
 }
 
-/* Both samples keep their own palette when the surrounding skin changes. */
+/* All samples keep their own palette when the surrounding skin changes. */
 .skin-sample {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  height: 34px;
-  border-radius: 17px;
+  gap: 5px;
+  height: 32px;
+  border-radius: 16px;
   background: #101116;
   color: #f4f4f6;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
 }
 
 .skin-sample::before {
   content: '';
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: #ff9f2e;
+  flex-shrink: 0;
 }
 
 .skin-sample span {
-  opacity: 0.75;
+  opacity: 0.72;
+}
+
+[data-preview='light'] {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #141720;
+  border-radius: 16px;
+}
+
+[data-preview='light']::before {
+  background: #d97706;
 }
 
 [data-preview='dingtalk'] {
-  background: #fff;
+  background: #ffffff;
   border: 1px solid #e8e9eb;
   color: #171a1d;
   border-radius: 8px;
