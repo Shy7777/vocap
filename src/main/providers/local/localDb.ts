@@ -9,6 +9,8 @@ import type {
   ChapterItem,
   DashboardData,
   DictLookupResult,
+  FsrsCardState,
+  FsrsState,
   LocalWordBookMeta,
   OverviewData,
   OverviewDurationDay,
@@ -23,13 +25,20 @@ import type {
   WordPhrase,
   WordSense
 } from '@shared/types'
+import {
+  FSRS_DEFAULT_RETENTION,
+  FSRS_MASTERED_STABILITY_DAYS,
+  type FsrsScheduleOutcome,
+  scheduleFsrs
+} from '@shared/fsrs'
 import type { ParsedImportBook } from './importer'
 
-const MARK_SCHEDULE_DAYS: Record<WordMark, number> = {
-  known: 7,
-  familiar: 1,
-  fuzzy: 1,
-  unknown: 0
+function parseYmdToStartTs(ymd?: string | null): number {
+  if (!ymd || !/^\d{8}$/.test(ymd)) return 0
+  const y = Number(ymd.slice(0, 4))
+  const m = Number(ymd.slice(4, 6)) - 1
+  const d = Number(ymd.slice(6, 8))
+  return new Date(y, m, d, 0, 0, 0, 0).getTime()
 }
 
 function pad2(n: number): string {
@@ -142,7 +151,13 @@ export class LocalVocapDb {
         next_review_ymd TEXT,
         review_count INTEGER NOT NULL DEFAULT 0,
         fav INTEGER NOT NULL DEFAULT 0,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        fsrs_state INTEGER NOT NULL DEFAULT 0,
+        stability REAL NOT NULL DEFAULT 0,
+        difficulty REAL NOT NULL DEFAULT 0,
+        lapses INTEGER NOT NULL DEFAULT 0,
+        due_at INTEGER,
+        last_review_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS idx_progress_book ON progress(book_id);
       CREATE TABLE IF NOT EXISTS daily_stats (
@@ -153,8 +168,69 @@ export class LocalVocapDb {
         signed_in INTEGER NOT NULL DEFAULT 0
       );
     `)
+    this.migrateFsrsColumns(db)
     this.db = db
     return db
+  }
+
+  private migrateFsrsColumns(db: DatabaseSync): void {
+    const cols = db.prepare('PRAGMA table_info(progress)').all() as Array<{ name?: string }>
+    const existing = new Set(cols.map((c) => String(c.name || '')))
+    const additions: Array<[string, string]> = [
+      ['fsrs_state', 'INTEGER NOT NULL DEFAULT 0'],
+      ['stability', 'REAL NOT NULL DEFAULT 0'],
+      ['difficulty', 'REAL NOT NULL DEFAULT 0'],
+      ['lapses', 'INTEGER NOT NULL DEFAULT 0'],
+      ['due_at', 'INTEGER'],
+      ['last_review_at', 'INTEGER']
+    ]
+    for (const [col, def] of additions) {
+      if (!existing.has(col)) {
+        db.exec(`ALTER TABLE progress ADD COLUMN ${col} ${def};`)
+      }
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_progress_due ON progress(book_id, due_at);')
+  }
+
+  private hydrateFsrsFromRow(row: Record<string, unknown>): FsrsCardState | null {
+    const st = Number(row.fsrs_state || 0) as FsrsState
+    const stability = Number(row.stability || 0)
+    const difficulty = Number(row.difficulty || 0)
+    const reps = Number(row.review_count || 0)
+    const lapses = Number(row.lapses || 0)
+    const dueAt = Number(row.due_at || 0)
+    const lastReviewAt = Number(row.last_review_at || 0)
+    if (st > 0 && stability > 0) {
+      return {
+        state: st,
+        stability,
+        difficulty: difficulty > 0 ? difficulty : 5,
+        reps,
+        lapses,
+        dueAt,
+        lastReviewAt: lastReviewAt || Number(row.learned_at || 0)
+      }
+    }
+    // Graceful migration for legacy v1.2.0 rows created before FSRS columns existed
+    const learnedAt = Number(row.learned_at || 0)
+    if (learnedAt > 0) {
+      const mark = String(row.mark || 'familiar')
+      const legacyStab = mark === 'known' ? 10 : 3
+      const legacyDiff = mark === 'known' ? 3.5 : 5
+      const legacyDue =
+        parseYmdToStartTs(row.next_review_ymd ? String(row.next_review_ymd) : null) ||
+        learnedAt + legacyStab * 86_400_000
+      return {
+        state: 2,
+        stability: legacyStab,
+        difficulty: legacyDiff,
+        reps: Math.max(1, reps),
+        lapses,
+        dueAt: legacyDue,
+        lastReviewAt: learnedAt
+      }
+    }
+    return null
   }
 
   close(): void {
@@ -410,7 +486,9 @@ export class LocalVocapDb {
 
     const progRows = db
       .prepare(
-        'SELECT word_id, mark, learned_at, next_review_ymd, fav FROM progress WHERE book_id = ?'
+        `SELECT word_id, mark, learned_at, next_review_ymd, review_count, fav,
+                fsrs_state, stability, difficulty, lapses, due_at, last_review_at
+         FROM progress WHERE book_id = ?`
       )
       .all(bookId) as Array<Record<string, unknown>>
     const marks: Record<string, WordMark> = {}
@@ -419,12 +497,20 @@ export class LocalVocapDb {
     for (const p of progRows) {
       const key = String(p.word_id)
       if (p.mark) marks[key] = p.mark as WordMark
-      if (p.learned_at) {
+      const fsrs = this.hydrateFsrsFromRow(p)
+      const learnedAt = Number(p.learned_at || 0)
+      if (learnedAt > 0 || fsrs) {
+        const mastered = !!(
+          fsrs &&
+          fsrs.state === 2 &&
+          fsrs.stability >= FSRS_MASTERED_STABILITY_DAYS
+        )
         learned[key] = {
-          at: Number(p.learned_at),
+          at: learnedAt,
           mark: (p.mark as WordMark) || 'familiar',
           rd: p.next_review_ymd ? String(p.next_review_ymd) : undefined,
-          st: 3
+          st: mastered ? 4 : 3,
+          fsrs: fsrs || undefined
         }
       }
       if (Number(p.fav) === 1) favs[key] = true
@@ -493,39 +579,73 @@ export class LocalVocapDb {
     return null
   }
 
-  markWord(wordId: number, mark: WordMark): void {
+  markWord(
+    wordId: number,
+    mark: WordMark,
+    desiredRetention = FSRS_DEFAULT_RETENTION,
+    now = Date.now()
+  ): FsrsScheduleOutcome | null {
     const db = this.ensureDb()
     const wRow = db.prepare('SELECT book_id FROM words WHERE id = ?').get(wordId) as
       { book_id?: number } | undefined
-    if (!wRow?.book_id) return
+    if (!wRow?.book_id) return null
     const bookId = Number(wRow.book_id)
-    const now = Date.now()
     const prev = db
-      .prepare('SELECT learned_at, review_count, fav FROM progress WHERE word_id = ?')
-      .get(wordId) as
-      { learned_at?: number | null; review_count?: number; fav?: number } | undefined
+      .prepare(
+        `SELECT mark, learned_at, next_review_ymd, review_count, fav,
+                fsrs_state, stability, difficulty, lapses, due_at, last_review_at
+         FROM progress WHERE word_id = ?`
+      )
+      .get(wordId) as Record<string, unknown> | undefined
 
-    const isLearnedMark = mark === 'known' || mark === 'familiar'
-    const wasLearnedBefore = !!prev?.learned_at
-    const nextLearnedAt = isLearnedMark ? now : (prev?.learned_at ?? null)
-    const nextReviewYmd = isLearnedMark ? ymdOffset(MARK_SCHEDULE_DAYS[mark] ?? 1) : null
-    const nextReviewCount = Number(prev?.review_count || 0) + (isLearnedMark ? 1 : 0)
+    const prevCard = prev ? this.hydrateFsrsFromRow(prev) : null
+    const outcome = scheduleFsrs(prevCard, mark, desiredRetention, now)
+    const wasGraduatedBefore = !!(prev?.learned_at && Number(prev.learned_at) > 0)
+    const nextLearnedAt = outcome.graduated
+      ? now
+      : prev?.learned_at
+        ? Number(prev.learned_at)
+        : null
 
     db.prepare(
-      `INSERT INTO progress(word_id, book_id, mark, learned_at, next_review_ymd, review_count, fav, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO progress(
+         word_id, book_id, mark, learned_at, next_review_ymd, review_count, fav, updated_at,
+         fsrs_state, stability, difficulty, lapses, due_at, last_review_at
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(word_id) DO UPDATE SET
          mark = excluded.mark,
          learned_at = COALESCE(excluded.learned_at, progress.learned_at),
-         next_review_ymd = COALESCE(excluded.next_review_ymd, progress.next_review_ymd),
+         next_review_ymd = excluded.next_review_ymd,
          review_count = excluded.review_count,
-         updated_at = excluded.updated_at`
-    ).run(wordId, bookId, mark, nextLearnedAt, nextReviewYmd, nextReviewCount, prev?.fav ?? 0, now)
+         updated_at = excluded.updated_at,
+         fsrs_state = excluded.fsrs_state,
+         stability = excluded.stability,
+         difficulty = excluded.difficulty,
+         lapses = excluded.lapses,
+         due_at = excluded.due_at,
+         last_review_at = excluded.last_review_at`
+    ).run(
+      wordId,
+      bookId,
+      mark,
+      nextLearnedAt,
+      outcome.dueYmd,
+      outcome.card.reps,
+      prev?.fav ? Number(prev.fav) : 0,
+      now,
+      outcome.card.state,
+      outcome.card.stability,
+      outcome.card.difficulty,
+      outcome.card.lapses,
+      outcome.card.dueAt,
+      outcome.card.lastReviewAt
+    )
 
-    if (isLearnedMark) {
-      const today = formatYmd(new Date(), '-')
-      const learnInc = wasLearnedBefore ? 0 : 1
-      const reviewInc = wasLearnedBefore ? 1 : 0
+    if (outcome.graduated) {
+      const today = formatYmd(new Date(now), '-')
+      const learnInc = wasGraduatedBefore ? 0 : 1
+      const reviewInc = wasGraduatedBefore ? 1 : 0
       db.prepare(
         `INSERT INTO daily_stats(ymd, learn_num, review_num, duration_ms, signed_in)
          VALUES (?, ?, ?, 0, 1)
@@ -535,6 +655,8 @@ export class LocalVocapDb {
            signed_in = 1`
       ).run(today, learnInc, reviewInc)
     }
+
+    return outcome
   }
 
   toggleFav(wordId: number, on: boolean): boolean {
@@ -777,11 +899,23 @@ export class LocalVocapDb {
         'SELECT ymd, learn_num, review_num, duration_ms, signed_in FROM daily_stats ORDER BY ymd ASC'
       )
       .all()
+    const progress = db
+      .prepare(
+        `SELECT b.code AS book_code, w.word, p.mark, p.learned_at, p.next_review_ymd,
+                p.review_count, p.fav, p.fsrs_state, p.stability, p.difficulty,
+                p.lapses, p.due_at, p.last_review_at
+         FROM progress p
+         JOIN words w ON w.id = p.word_id
+         JOIN books b ON b.id = p.book_id
+         ORDER BY p.updated_at ASC`
+      )
+      .all()
     return {
-      schema: 'vocap.local-backup.v1',
+      schema: 'vocap.local-backup.v2',
       exportedAt: new Date().toISOString(),
       dailyLearn: this.getDailyLearn(),
       books,
+      progress,
       dailyStats
     }
   }

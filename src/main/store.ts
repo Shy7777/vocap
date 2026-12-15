@@ -95,8 +95,10 @@ export const DEFAULT_KEYBINDINGS: Settings['keybindings'] = {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 9,
+  settingsVersion: 10,
   dataSource: 'cloud',
+  fsrsRetention: 0.9,
+  fsrsQueueOrder: 'mix',
   passThrough: false,
   hoverExpand: false,
   capsuleOpacity: 0.82,
@@ -274,8 +276,25 @@ export class VocapStore {
       }
       migrated = true
     }
+    if (ver < 10) {
+      if (
+        typeof rawSettings.fsrsRetention !== 'number' ||
+        rawSettings.fsrsRetention < 0.75 ||
+        rawSettings.fsrsRetention > 0.97
+      ) {
+        this.settings.fsrsRetention = 0.9
+      }
+      if (
+        rawSettings.fsrsQueueOrder !== 'mix' &&
+        rawSettings.fsrsQueueOrder !== 'review-first' &&
+        rawSettings.fsrsQueueOrder !== 'new-first'
+      ) {
+        this.settings.fsrsQueueOrder = 'mix'
+      }
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 9
+      this.settings.settingsVersion = 10
       this.saveSettings()
     }
 

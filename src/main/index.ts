@@ -1585,7 +1585,7 @@ function registerIpc(): void {
 
   ipcMain.handle('mark', (_e, { id, word, mark }: { id: number; word: string; mark: WordMark }) => {
     if (isLocalMode()) {
-      return localProvider.markWord(id, word, mark)
+      return localProvider.markWord(id, word, mark, store.settings.fsrsRetention)
     }
     const key = String(id)
     store.progress.marks[key] = mark

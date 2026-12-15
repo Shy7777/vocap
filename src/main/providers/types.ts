@@ -51,7 +51,19 @@ export interface VocabProvider {
   getAudioBase64(id: number, kind: AccentType): Promise<string | null>
   getAlphabetBase64(): string | null
 
-  markWord(id: number, word: string, mark: WordMark): { mark: WordMark; progress: ProgressState }
+  markWord(
+    id: number,
+    word: string,
+    mark: WordMark,
+    retention?: number
+  ): {
+    mark: WordMark
+    progress: ProgressState
+    intervalDays?: number
+    intervalLabel?: string
+    requeueGap?: number
+    graduated?: boolean
+  }
   toggleFav(id: number, on: boolean): boolean
   updateDailyLearn(
     dailyLearn: number

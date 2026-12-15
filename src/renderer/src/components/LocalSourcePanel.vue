@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import {
   BookOpen,
+  Brain,
   CheckCircle2,
   ClipboardPaste,
   Database,
@@ -11,7 +12,14 @@ import {
   Trash2,
   X
 } from '@lucide/vue'
-import type { AppState, BookMeta, ImportWordbookPreview, LocalWordBookMeta } from '@shared/types'
+import type {
+  AppState,
+  BookMeta,
+  FsrsQueueOrder,
+  ImportWordbookPreview,
+  LocalWordBookMeta
+} from '@shared/types'
+import type { FsrsBookStats } from '@shared/fsrs'
 import { Button } from '@renderer/components/ui/button'
 import { Badge } from '@renderer/components/ui/badge'
 import { Card } from '@renderer/components/ui/card'
@@ -20,13 +28,29 @@ import { Input } from '@renderer/components/ui/input'
 defineProps<{
   books: LocalWordBookMeta[]
   activeBook: BookMeta
+  fsrsRetention: number
+  fsrsQueueOrder: FsrsQueueOrder
+  fsrsStats?: FsrsBookStats
 }>()
 
 const emit = defineEmits<{
   switchBook: [bookId: number]
   deleteBook: [bookId: number]
   imported: [state: AppState]
+  updateFsrs: [partial: { fsrsRetention?: number; fsrsQueueOrder?: FsrsQueueOrder }]
 }>()
+
+const RETENTION_PRESETS: Array<{ value: number; label: string; hint: string }> = [
+  { value: 0.85, label: '85% 轻松', hint: '复习少' },
+  { value: 0.9, label: '90% 标准', hint: '推荐' },
+  { value: 0.95, label: '95% 强记', hint: '冲刺' }
+]
+
+const QUEUE_ORDER_PRESETS: Array<{ value: FsrsQueueOrder; label: string }> = [
+  { value: 'mix', label: '穿插复习' },
+  { value: 'review-first', label: '先复习' },
+  { value: 'new-first', label: '先新学' }
+]
 
 const pasteOpen = ref(false)
 const pasteText = ref('')
@@ -287,6 +311,96 @@ function formatLabel(fmt: string): string {
       >
         {{ statusMsg }}
       </p>
+    </Card>
+
+    <!-- FSRS-5 Memory Engine Card -->
+    <Card class="space-y-2.5 p-3.5" data-card="fsrs-settings">
+      <div class="flex items-center justify-between gap-2">
+        <span class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <Brain class="h-3.5 w-3.5 text-primary" />
+          FSRS-5 智能记忆曲线
+        </span>
+        <Badge variant="outline" class="font-mono text-[10px]">
+          {{
+            fsrsStats && fsrsStats.avgDifficulty > 0
+              ? `均难 D ${fsrsStats.avgDifficulty.toFixed(1)}`
+              : '自适应间隔'
+          }}
+        </Badge>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] text-muted-foreground">
+          <span>目标记忆留存率</span>
+          <span class="font-mono text-[10.5px] text-foreground/85"
+            >{{ Math.round(fsrsRetention * 100) }}%</span
+          >
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button
+            v-for="preset in RETENTION_PRESETS"
+            :key="preset.value"
+            type="button"
+            :data-fsrs-retention="preset.value"
+            class="rounded-lg border px-2 py-1.5 text-center transition-colors cursor-pointer"
+            :class="
+              Math.abs(fsrsRetention - preset.value) < 0.015
+                ? 'border-primary/50 bg-primary/18 text-primary'
+                : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+            "
+            @click="emit('updateFsrs', { fsrsRetention: preset.value })"
+          >
+            <div class="text-[11px] font-medium leading-tight">{{ preset.label }}</div>
+            <div class="mt-0.5 text-[9.5px] opacity-75">{{ preset.hint }}</div>
+          </button>
+        </div>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="text-[11px] text-muted-foreground">每日复习与新词排序</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button
+            v-for="opt in QUEUE_ORDER_PRESETS"
+            :key="opt.value"
+            type="button"
+            :data-fsrs-order="opt.value"
+            class="rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer"
+            :class="
+              fsrsQueueOrder === opt.value
+                ? 'border-emerald-400/50 bg-emerald-500/18 text-emerald-300'
+                : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+            "
+            @click="emit('updateFsrs', { fsrsQueueOrder: opt.value })"
+          >
+            {{ opt.label }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="fsrsStats" class="grid grid-cols-4 gap-1.5 pt-0.5 text-center">
+        <div class="rounded-lg bg-white/[0.04] px-1.5 py-1.5">
+          <div class="font-mono text-xs font-semibold text-amber-300">{{ fsrsStats.dueCount }}</div>
+          <div class="text-[9.5px] text-muted-foreground">今日待复习</div>
+        </div>
+        <div class="rounded-lg bg-white/[0.04] px-1.5 py-1.5">
+          <div class="font-mono text-xs font-semibold text-rose-300">
+            {{ fsrsStats.learningCount }}
+          </div>
+          <div class="text-[9.5px] text-muted-foreground">巩固中</div>
+        </div>
+        <div class="rounded-lg bg-white/[0.04] px-1.5 py-1.5">
+          <div class="font-mono text-xs font-semibold text-sky-300">
+            {{ fsrsStats.reviewCount }}
+          </div>
+          <div class="text-[9.5px] text-muted-foreground">长期复习</div>
+        </div>
+        <div class="rounded-lg bg-white/[0.04] px-1.5 py-1.5">
+          <div class="font-mono text-xs font-semibold text-emerald-300">
+            {{ fsrsStats.masteredCount }}
+          </div>
+          <div class="text-[9.5px] text-muted-foreground">已稳固</div>
+        </div>
+      </div>
     </Card>
 
     <!-- Local Wordbook List -->

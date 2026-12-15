@@ -18,7 +18,12 @@ export function syncAudioTtsConfig(cfg?: TtsConfig | null): void {
 }
 
 export function syncAudioDataSource(mode?: DataSourceMode): void {
-  currentDataSource = mode === 'local' ? 'local' : 'cloud'
+  const next: DataSourceMode = mode === 'local' ? 'local' : 'cloud'
+  if (next !== currentDataSource) {
+    currentDataSource = next
+    base64Cache.clear()
+    alphabetCache.clear()
+  }
 }
 
 function stopCurrent(): void {
@@ -333,14 +338,20 @@ export function useAudio() {
     const ch = clean.slice(-1)
     const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
     const myGen = genCounter
-    if (currentTtsConfig?.enabled && currentTtsConfig.useForWalkmanSpell && /^[a-z]$/.test(ch)) {
+    if (
+      currentTtsConfig?.enabled &&
+      (currentTtsConfig.useForWalkmanSpell || currentDataSource === 'local') &&
+      /^[a-z]$/.test(ch)
+    ) {
       const ok = await tryCustomTts(ch, kind, 1.0, key, true)
       if (ok || genCounter !== myGen) return ok
     }
-    const b64 = await fetchCachedAlphabet(clean)
-    if (genCounter !== myGen) return false
-    if (b64) {
-      return playDataAudio(b64, 1.0, key, true)
+    if (currentDataSource !== 'local') {
+      const b64 = await fetchCachedAlphabet(clean)
+      if (genCounter !== myGen) return false
+      if (b64) {
+        return playDataAudio(b64, 1.0, key, true)
+      }
     }
     if (!/^[a-z]$/.test(ch)) return true
     return speakTtsPromise(ch, kind, 1.0, key)
@@ -529,7 +540,8 @@ export function useAudio() {
       }
       const wantCustom =
         currentTtsConfig?.enabled &&
-        (isAiKey ? currentTtsConfig.useForAiContent : currentTtsConfig.useForPhrases)
+        (currentDataSource === 'local' ||
+          (isAiKey ? currentTtsConfig.useForAiContent : currentTtsConfig.useForPhrases))
       if (wantCustom) {
         const ok = await tryCustomTts(clean, kind, 1, key, false)
         if (ok || genCounter !== myGen) return
@@ -551,7 +563,10 @@ export function useAudio() {
     if (!clean) return true
     const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
     const myGen = genCounter
-    if (currentTtsConfig?.enabled && currentTtsConfig.useForAiContent) {
+    if (
+      currentTtsConfig?.enabled &&
+      (currentTtsConfig.useForAiContent || currentDataSource === 'local')
+    ) {
       const ok = await tryCustomTts(clean, kind, rate, key, true)
       if (ok || genCounter !== myGen) return ok
     }

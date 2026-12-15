@@ -64,7 +64,7 @@ const emit = defineEmits<{
           {{ lookedUp.error }}
         </p>
         <p v-else class="mt-1 text-[11px] text-muted-foreground">
-          已尝试播放官方发音（词库未收录该词）
+          已尝试播放发音（当前词库未收录该词）
         </p>
       </div>
       <Button variant="ghost" size="icon-sm" class="h-6 w-6 shrink-0" @click="emit('close')">

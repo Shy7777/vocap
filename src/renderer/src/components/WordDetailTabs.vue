@@ -14,7 +14,7 @@ import { Tabs, TabsList, TabsTrigger } from '@renderer/components/ui/tabs'
 import { Badge } from '@renderer/components/ui/badge'
 import { Button } from '@renderer/components/ui/button'
 import { Card } from '@renderer/components/ui/card'
-import { highlightSegments, parseRootHighlight, tokenizeSentence } from '@renderer/utils/syllables'
+import { parseRootHighlight, tokenizeSentence } from '@renderer/utils/syllables'
 import AiWordLabTab from './AiWordLabTab.vue'
 import WordLookupPopover from './WordLookupPopover.vue'
 
@@ -254,7 +254,7 @@ function hasValidStill(img?: string): boolean {
                           ? 'bg-primary/25 text-primary underline decoration-primary/70 underline-offset-2'
                           : ''
                       ]"
-                      title="点击查词并播放官方单词发音"
+                      title="点击查词并播放发音"
                       @click.stop="onClickExampleWord(tok.text)"
                     >
                       {{ tok.text }}
@@ -294,19 +294,32 @@ function hasValidStill(img?: string): boolean {
           <p class="pt-0.5 text-center text-[10.5px] text-muted-foreground/75">
             点击例句任意单词可查词发音 · 共 {{ examples.length }} 条 · 语速 {{ exRate }}×
           </p>
-
-          <!-- Tap-to-lookup mini dictionary popover -->
-          <WordLookupPopover
-            :looked-up="lookedUp"
-            :loading="lookupLoading"
-            @close="closeLookup"
-            @speak="(text, key, lemma, acc) => emit('speak', text, key, lemma, acc)"
-          />
         </template>
 
         <template v-else-if="fallbackExample">
           <Card class="border-l-2 border-l-primary/70 p-3">
-            <p class="text-[13px] leading-relaxed text-foreground/92">{{ fallbackExample.en }}</p>
+            <p class="text-[13px] leading-relaxed text-foreground/92">
+              <template
+                v-for="(tok, sIdx) in tokenizeSentence(fallbackExample.en, word.w)"
+                :key="sIdx"
+              >
+                <span
+                  v-if="tok.isWord"
+                  class="rounded px-0.5 -mx-0.5 transition-colors cursor-pointer hover:bg-primary/20 hover:text-primary"
+                  :class="[
+                    tok.isTarget ? 'font-semibold text-primary' : '',
+                    selectedToken === tok.text.toLowerCase()
+                      ? 'bg-primary/25 text-primary underline decoration-primary/70 underline-offset-2'
+                      : ''
+                  ]"
+                  title="点击查词并播放发音"
+                  @click.stop="onClickExampleWord(tok.text)"
+                >
+                  {{ tok.text }}
+                </span>
+                <span v-else>{{ tok.text }}</span>
+              </template>
+            </p>
             <p v-if="fallbackExample.zh" class="mt-1 text-xs text-muted-foreground">
               {{ fallbackExample.zh }}
             </p>
@@ -335,11 +348,22 @@ function hasValidStill(img?: string): boolean {
           >
             <div class="min-w-0 flex-1">
               <p class="text-[13px] font-medium text-foreground/95">
-                <template v-for="(seg, sIdx) in highlightSegments(p.en, word.w)" :key="sIdx">
-                  <strong v-if="seg.highlight" class="font-semibold text-primary">{{
-                    seg.text
-                  }}</strong>
-                  <span v-else>{{ seg.text }}</span>
+                <template v-for="(tok, sIdx) in tokenizeSentence(p.en, word.w)" :key="sIdx">
+                  <span
+                    v-if="tok.isWord"
+                    class="rounded px-0.5 -mx-0.5 transition-colors cursor-pointer hover:bg-primary/20 hover:text-primary"
+                    :class="[
+                      tok.isTarget ? 'font-semibold text-primary' : '',
+                      selectedToken === tok.text.toLowerCase()
+                        ? 'bg-primary/25 text-primary underline decoration-primary/70 underline-offset-2'
+                        : ''
+                    ]"
+                    title="点击查词并播放发音"
+                    @click.stop="onClickExampleWord(tok.text)"
+                  >
+                    {{ tok.text }}
+                  </span>
+                  <span v-else>{{ tok.text }}</span>
                 </template>
               </p>
               <p v-if="p.cn" class="mt-0.5 text-xs text-muted-foreground">{{ p.cn }}</p>
@@ -388,7 +412,7 @@ function hasValidStill(img?: string): boolean {
             </div>
           </Card>
           <p class="pt-0.5 text-center text-[10.5px] text-muted-foreground/75">
-            常用词组搭配 · 共 {{ phrases.length }} 条
+            点击词组任意单词可查词发音 · 共 {{ phrases.length }} 条
           </p>
         </template>
         <div v-else class="py-8 text-center text-xs text-muted-foreground">该词暂无词组搭配</div>
@@ -510,6 +534,16 @@ function hasValidStill(img?: string): boolean {
           该词暂无形近或易混词
         </div>
       </div>
+
+      <!-- Tap-to-lookup mini dictionary popover (shared across Examples & Phrases) -->
+      <WordLookupPopover
+        v-if="tab === 'ex' || tab === 'phr'"
+        class="mt-2.5"
+        :looked-up="lookedUp"
+        :loading="lookupLoading"
+        @close="closeLookup"
+        @speak="(text, key, lemma, acc) => emit('speak', text, key, lemma, acc)"
+      />
     </div>
   </div>
 </template>

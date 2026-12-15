@@ -57,5 +57,5 @@
 - **目录物理隔离**：
   - `src/main/providers/types.ts`：定义统一 `VocabProvider` 接口与 `ProviderCapabilities` 能力位。
   - `src/main/providers/cloud/`：收口全部云端同步与解码模块（`sync.ts`、`bookLoader.ts`、`assets.ts`），与本地底座零耦合。
-  - `src/main/providers/local/`：纯本地离线底座（`localDb.ts` 基于 `node:sqlite` + WAL、`importer.ts` 多格式解析器、`localProvider.ts`），独立落盘在 `userData/local/vocap.db`。
+  - `src/main/providers/local/`：纯本地离线底座（`localDb.ts` 基于 `node:sqlite` + WAL、`importer.ts` 多格式解析器、`localProvider.ts`），独立落盘在 `userData/local/vocap.db`，并内置共享的零依赖 `src/shared/fsrs.ts`（FSRS-5 间隔重复引擎），主进程持久化计算与渲染层按钮实时预告复用同一套算法。
 - **数据隔离与跨底座复用**：云端与本地的词书、学习进度与每日统计完全隔离存储；AI 精讲（`userData/ai/`）与 TTS 音频缓存（`userData/cache/tts/`）天然跨底座共享。

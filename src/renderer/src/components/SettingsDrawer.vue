@@ -47,6 +47,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@renderer/components/ui/select'
+import type { FsrsBookStats } from '@shared/fsrs'
 import { formatBytes } from '@renderer/utils/date'
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
 import AiSettingsTab from './AiSettingsTab.vue'
@@ -62,6 +63,7 @@ const props = defineProps<{
   plan: StudyPlan | null
   book: BookMeta
   localBooks: LocalWordBookMeta[]
+  fsrsStats?: FsrsBookStats
   cache: CacheStats
   learnedCount: number
   totalCount: number
@@ -343,9 +345,13 @@ onUnmounted(() => {
             <LocalSourcePanel
               :books="localBooks"
               :active-book="book"
+              :fsrs-retention="settings.fsrsRetention ?? 0.9"
+              :fsrs-queue-order="settings.fsrsQueueOrder ?? 'mix'"
+              :fsrs-stats="fsrsStats"
               @switch-book="(id) => emit('switchLocalBook', id)"
               @delete-book="(id) => emit('deleteLocalBook', id)"
               @imported="(st) => emit('localImported', st)"
+              @update-fsrs="(partial) => emit('saveSettings', partial)"
             />
           </template>
 

@@ -331,6 +331,27 @@ export interface StudyKeybindings {
 
 export type DataSourceMode = 'cloud' | 'local'
 
+export type FsrsState = 0 | 1 | 2 | 3 // 0=New, 1=Learning, 2=Review, 3=Relearning
+export type FsrsQueueOrder = 'mix' | 'review-first' | 'new-first'
+
+export interface FsrsCardState {
+  state: FsrsState
+  stability: number
+  difficulty: number
+  reps: number
+  lapses: number
+  dueAt: number
+  lastReviewAt: number
+}
+
+export interface FsrsMarkPreview {
+  days: number
+  label: string
+  graduated: boolean
+}
+
+export type FsrsPreviewMap = Record<WordMark, FsrsMarkPreview>
+
 export interface ProviderCapabilities {
   mode: DataSourceMode
   hasAccount: boolean
@@ -381,6 +402,8 @@ export interface ImportWordbookResult {
 export interface Settings {
   settingsVersion?: number
   dataSource: DataSourceMode
+  fsrsRetention: number
+  fsrsQueueOrder: FsrsQueueOrder
   passThrough: boolean
   hoverExpand: boolean
   capsuleOpacity: number
@@ -410,6 +433,7 @@ export interface LearnedRecord {
   mark: WordMark | 'server'
   rd?: string
   st?: number
+  fsrs?: FsrsCardState
 }
 
 export interface ProgressState {
@@ -586,6 +610,10 @@ export interface SyncPullResult {
 export interface MarkResult {
   mark: WordMark
   progress: ProgressState
+  intervalDays?: number
+  intervalLabel?: string
+  requeueGap?: number
+  graduated?: boolean
 }
 
 export interface WindowBounds {
