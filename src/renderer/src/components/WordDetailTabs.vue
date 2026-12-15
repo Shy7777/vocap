@@ -130,7 +130,8 @@ const tabGridClass = computed(() => {
   const len = tabItems.value.length
   if (len === 4) return 'grid-cols-4'
   if (len === 5) return 'grid-cols-5'
-  return 'grid-cols-6'
+  if (len === 6) return 'grid-cols-6'
+  return 'grid-cols-7'
 })
 
 watch(tabItems, (items) => {

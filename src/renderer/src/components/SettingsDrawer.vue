@@ -21,8 +21,10 @@ import type {
   CacheStats,
   SessionPublic,
   Settings,
+  StudyKeybindings,
   StudyPlan,
-  StudyPreferences
+  StudyPreferences,
+  TtsConfig
 } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import { Badge } from '@renderer/components/ui/badge'
@@ -41,6 +43,8 @@ import {
 import { formatBytes } from '@renderer/utils/date'
 import { useWindowDrag } from '@renderer/composables/useWindowDrag'
 import AiSettingsTab from './AiSettingsTab.vue'
+import TtsSettingsTab from './TtsSettingsTab.vue'
+import StudyKeybindingsCard from './StudyKeybindingsCard.vue'
 
 const props = defineProps<{
   settings: Settings
@@ -52,7 +56,7 @@ const props = defineProps<{
   totalCount: number
   syncing: boolean
   appVersion?: string
-  initialTab?: 'account' | 'window' | 'prefs' | 'ai'
+  initialTab?: 'account' | 'window' | 'prefs' | 'ai' | 'tts'
 }>()
 
 const emit = defineEmits<{
@@ -216,6 +220,14 @@ function saveAiConfig(partial: Partial<AiConfig>): void {
   emit('saveSettings', { ai: { ...props.settings.ai, ...partial } })
 }
 
+function saveTtsConfig(partial: Partial<TtsConfig>): void {
+  emit('saveSettings', { tts: { ...props.settings.tts, ...partial } })
+}
+
+function saveKeybindings(kb: StudyKeybindings): void {
+  emit('saveSettings', { keybindings: kb })
+}
+
 function resetPos(): void {
   void window.api.resetPosition()
 }
@@ -247,12 +259,15 @@ onUnmounted(() => {
 
     <Tabs v-model="activeTab" class="flex min-h-0 flex-1 flex-col">
       <div class="px-4 pt-3">
-        <TabsList class="grid w-full grid-cols-4">
+        <TabsList class="grid w-full grid-cols-5">
           <TabsTrigger value="account" class="px-1 text-[11.5px]">账号</TabsTrigger>
           <TabsTrigger value="window" class="px-1 text-[11.5px]">窗口</TabsTrigger>
           <TabsTrigger value="prefs" class="px-1 text-[11.5px]">偏好</TabsTrigger>
           <TabsTrigger value="ai" data-act="settings-tab-ai" class="px-1 text-[11.5px]">
-            AI 增强
+            AI
+          </TabsTrigger>
+          <TabsTrigger value="tts" data-act="settings-tab-tts" class="px-1 text-[11.5px]">
+            语音
           </TabsTrigger>
         </TabsList>
       </div>
@@ -640,6 +655,13 @@ onUnmounted(() => {
             </div>
           </Card>
 
+          <!-- Study Keybindings (Vocap Default / Mobile QWE / Custom Recorder) -->
+          <StudyKeybindingsCard
+            :keybindings="settings.keybindings"
+            :is-mac="isMac"
+            @save-keybindings="saveKeybindings"
+          />
+
           <!-- Shortcuts & Position -->
           <Card class="divide-y divide-white/[0.06] overflow-hidden text-xs">
             <div class="flex items-center justify-between px-3 py-2.5">
@@ -705,6 +727,11 @@ onUnmounted(() => {
         <!-- Tab 4: AI Enhancement (BYOK) -->
         <TabsContent value="ai">
           <AiSettingsTab :config="settings.ai" :is-mac="isMac" @save-ai="saveAiConfig" />
+        </TabsContent>
+
+        <!-- Tab 5: Custom TTS & Edge-TTS Fallback -->
+        <TabsContent value="tts">
+          <TtsSettingsTab :config="settings.tts" @save-tts="saveTtsConfig" />
         </TabsContent>
       </div>
     </Tabs>

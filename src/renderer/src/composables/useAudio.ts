@@ -1,15 +1,20 @@
 import { ref } from 'vue'
-import type { AccentType, WordItem } from '@shared/types'
+import type { AccentType, TtsConfig, TtsLang, WordItem } from '@shared/types'
 
 const base64Cache = new Map<string, string | null>()
 const alphabetCache = new Map<string, string | null>()
 const remoteCache = new Map<string, string | null>()
 const ttsCache = new Map<string, string | null>()
 const playingKey = ref<string | null>(null)
+let currentTtsConfig: TtsConfig | null = null
 let activeAudio: HTMLAudioElement | null = null
 let activeUtterance: SpeechSynthesisUtterance | null = null
 let activeCancel: (() => void) | null = null
 let genCounter = 0
+
+export function syncAudioTtsConfig(cfg?: TtsConfig | null): void {
+  currentTtsConfig = cfg ? { ...cfg } : null
+}
 
 function stopCurrent(): void {
   genCounter += 1
@@ -40,11 +45,12 @@ function playDataAudio(
   b64: string,
   rate: number,
   key: string,
-  waitForEnd = false
+  waitForEnd = false,
+  mime = 'audio/mpeg'
 ): Promise<boolean> {
   const myGen = genCounter
   return new Promise((resolve) => {
-    const audio = new Audio(`data:audio/mpeg;base64,${b64}`)
+    const audio = new Audio(`data:${mime || 'audio/mpeg'};base64,${b64}`)
     audio.volume = 1
     audio.playbackRate = Number(rate) || 1
     activeAudio = audio
@@ -214,15 +220,53 @@ async function resolveWordBase64(word: WordItem, accent: AccentType): Promise<st
   return fetchCachedRemote(officialSpeechUrl(word.w, kind))
 }
 
+async function tryCustomTts(
+  text: string,
+  lang: TtsLang,
+  rate: number,
+  key: string,
+  waitForEnd: boolean
+): Promise<boolean> {
+  const clean = text.trim()
+  if (!clean || !currentTtsConfig?.enabled) return false
+  const myGen = genCounter
+  playingKey.value = key
+  try {
+    const res = await window.api.ttsSynthesize({ text: clean, lang, rate })
+    if (genCounter !== myGen) {
+      if (playingKey.value === key) playingKey.value = null
+      return false
+    }
+    if (res?.ok && res.audioBase64) {
+      // Rate is already applied during TTS synthesis; play back at 1x to avoid double scaling
+      return playDataAudio(res.audioBase64, 1, key, waitForEnd, res.mime || 'audio/mpeg')
+    }
+  } catch {
+    // fall through to native TTS fallback
+  }
+  if (playingKey.value === key) playingKey.value = null
+  return false
+}
+
 export function useAudio() {
   async function playWord(word: WordItem, accent: AccentType = 'US'): Promise<void> {
     const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
     const playId = `word:${word.id}:${kind}`
     stopCurrent()
+    const myGen = genCounter
+    if (currentTtsConfig?.enabled && currentTtsConfig.overrideWordAudio) {
+      const ok = await tryCustomTts(word.w, kind, 1, playId, false)
+      if (ok || genCounter !== myGen) return
+    }
     const b64 = await resolveWordBase64(word, kind)
+    if (genCounter !== myGen) return
     if (b64) {
       await playDataAudio(b64, 1, playId, false)
       return
+    }
+    if (currentTtsConfig?.enabled && currentTtsConfig.useForPhrases) {
+      const ok = await tryCustomTts(word.w, kind, 1, playId, false)
+      if (ok || genCounter !== myGen) return
     }
     void speakTtsPromise(word.w, kind, 0.92, playId)
   }
@@ -235,9 +279,19 @@ export function useAudio() {
     key = `wm-word:${word.id}`
   ): Promise<boolean> {
     const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
+    const myGen = genCounter
+    if (currentTtsConfig?.enabled && currentTtsConfig.overrideWordAudio) {
+      const ok = await tryCustomTts(word.w, kind, rate, key, true)
+      if (ok || genCounter !== myGen) return ok
+    }
     const b64 = await resolveWordBase64(word, kind)
+    if (genCounter !== myGen) return false
     if (b64) {
       return playDataAudio(b64, rate, key, true)
+    }
+    if (currentTtsConfig?.enabled && currentTtsConfig.useForPhrases) {
+      const ok = await tryCustomTts(word.w, kind, rate, key, true)
+      if (ok || genCounter !== myGen) return ok
     }
     return speakTtsPromise(word.w, kind, Math.max(0.6, rate * 0.92), key)
   }
@@ -263,14 +317,21 @@ export function useAudio() {
     key = `wm-alpha:${clipKey}`
   ): Promise<boolean> {
     const clean = clipKey.trim().toLowerCase()
+    if (clean === 'space') return true
+    const ch = clean.slice(-1)
+    const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
+    const myGen = genCounter
+    if (currentTtsConfig?.enabled && currentTtsConfig.useForWalkmanSpell && /^[a-z]$/.test(ch)) {
+      const ok = await tryCustomTts(ch, kind, 1.0, key, true)
+      if (ok || genCounter !== myGen) return ok
+    }
     const b64 = await fetchCachedAlphabet(clean)
+    if (genCounter !== myGen) return false
     if (b64) {
       return playDataAudio(b64, 1.0, key, true)
     }
-    if (clean === 'space') return true
-    const ch = clean.slice(-1)
     if (!/^[a-z]$/.test(ch)) return true
-    return speakTtsPromise(ch, accent === 'UK' ? 'UK' : 'US', 1.0, key)
+    return speakTtsPromise(ch, kind, 1.0, key)
   }
 
   async function playLetterEnded(
@@ -299,18 +360,28 @@ export function useAudio() {
   ): Promise<boolean> {
     const clean = text.trim()
     if (!clean) return true
+    const myGen = genCounter
+    if (currentTtsConfig?.enabled && currentTtsConfig.useForWalkmanZh) {
+      const ok = await tryCustomTts(clean, 'ZH', 1.0, key, true)
+      if (ok || genCounter !== myGen) return ok
+    }
     const cacheKey = `${type}:${clean}`
     try {
       if (!ttsCache.has(cacheKey)) {
         const b64 = await window.api.synthesizeTts(type, clean, word)
         ttsCache.set(cacheKey, b64)
       }
+      if (genCounter !== myGen) return false
       const b64 = ttsCache.get(cacheKey)
       if (b64) {
         return playDataAudio(b64, 1, key, true)
       }
     } catch {
-      // fall back to native zh-CN TTS when guest/offline
+      // fall back to custom/Edge or native zh-CN TTS when guest/offline
+    }
+    if (currentTtsConfig?.enabled && currentTtsConfig.useForPhrases) {
+      const ok = await tryCustomTts(clean, 'ZH', 1.0, key, true)
+      if (ok || genCounter !== myGen) return ok
     }
     return speakTtsPromise(clean, 'ZH', 1.02, key)
   }
@@ -328,14 +399,20 @@ export function useAudio() {
       return
     }
     stopCurrent()
+    const myGen = genCounter
     playingKey.value = key
     const b64 = await fetchCachedRemote(url)
+    if (genCounter !== myGen) return
     if (b64) {
       await playDataAudio(b64, rate, key, false)
       return
     }
     playingKey.value = null
     if (fallbackText) {
+      if (currentTtsConfig?.enabled && currentTtsConfig.useForPhrases) {
+        const ok = await tryCustomTts(fallbackText, fallbackAccent, rate, key, false)
+        if (ok || genCounter !== myGen) return
+      }
       void speakTtsPromise(fallbackText, fallbackAccent, 0.92, key)
     }
   }
@@ -367,7 +444,7 @@ export function useAudio() {
     return out
   }
 
-  // Plays official CDN UK/US audio (trying lemma/stems if inflected form returns 403), then falls back to TTS
+  // Plays official CDN UK/US audio for words (trying lemma/stems), or Custom/Edge-TTS for AI content & phrases, then falls back to system TTS
   async function speak(
     text: string,
     accent: AccentType = 'US',
@@ -381,36 +458,82 @@ export function useAudio() {
       return
     }
     stopCurrent()
+    const myGen = genCounter
     playingKey.value = key
     const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
-    if (clean.length <= 40 && !/[.!?。]/.test(clean)) {
+    const isAiKey = key.startsWith('ai-') || key.startsWith('story-')
+    const isSingleWord = clean.length <= 40 && !/[.!?。]/.test(clean) && !/\s/.test(clean)
+
+    if (isSingleWord) {
+      if (currentTtsConfig?.enabled && currentTtsConfig.overrideWordAudio) {
+        const ok = await tryCustomTts(clean, kind, 1, key, false)
+        if (ok || genCounter !== myGen) return
+      }
       const b64 = await fetchCachedRemote(officialSpeechUrl(clean, kind))
+      if (genCounter !== myGen) return
       if (b64) {
         await playDataAudio(b64, 1, key, false)
         return
       }
       for (const cand of stemCandidates(clean, lemma)) {
         const candB64 = await fetchCachedRemote(officialSpeechUrl(cand, kind))
+        if (genCounter !== myGen) return
         if (candB64) {
           await playDataAudio(candB64, 1, key, false)
           return
         }
       }
+      if (
+        currentTtsConfig?.enabled &&
+        (isAiKey ? currentTtsConfig.useForAiContent : currentTtsConfig.useForPhrases)
+      ) {
+        const ok = await tryCustomTts(clean, kind, 1, key, false)
+        if (ok || genCounter !== myGen) return
+      }
+    } else {
+      // Multi-word phrase or sentence
+      if (!isAiKey && clean.length <= 40 && !/[.!?。]/.test(clean)) {
+        const b64 = await fetchCachedRemote(officialSpeechUrl(clean, kind))
+        if (genCounter !== myGen) return
+        if (b64) {
+          await playDataAudio(b64, 1, key, false)
+          return
+        }
+      }
+      const wantCustom =
+        currentTtsConfig?.enabled &&
+        (isAiKey ? currentTtsConfig.useForAiContent : currentTtsConfig.useForPhrases)
+      if (wantCustom) {
+        const ok = await tryCustomTts(clean, kind, 1, key, false)
+        if (ok || genCounter !== myGen) return
+      }
     }
+
+    if (genCounter !== myGen) return
     playingKey.value = null
     void speakTtsPromise(clean, kind, 0.92, key)
   }
 
-  function speakSentenceEnded(
+  async function speakSentenceEnded(
     text: string,
     accent: AccentType = 'US',
     rate = 1,
     key = 'ai-story-tts'
   ): Promise<boolean> {
     const clean = text.trim()
-    if (!clean) return Promise.resolve(true)
+    if (!clean) return true
     const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
+    const myGen = genCounter
+    if (currentTtsConfig?.enabled && currentTtsConfig.useForAiContent) {
+      const ok = await tryCustomTts(clean, kind, rate, key, true)
+      if (ok || genCounter !== myGen) return ok
+    }
     return speakTtsPromise(clean, kind, Math.max(0.6, Math.min(1.6, rate * 0.94)), key)
+  }
+
+  function playBase64(b64: string, mime = 'audio/mpeg', key = 'tts-preview'): Promise<boolean> {
+    stopCurrent()
+    return playDataAudio(b64, 1, key, false, mime)
   }
 
   function getGeneration(): number {
@@ -428,6 +551,7 @@ export function useAudio() {
     speakChineseEnded,
     speakSentenceEnded,
     playUrl,
+    playBase64,
     speak,
     stop: stopCurrent,
     getGeneration

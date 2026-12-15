@@ -5,6 +5,9 @@ interface DragState {
   sy: number
   wx: number | null
   wy: number | null
+  moved: boolean
+  lastX: number | null
+  lastY: number | null
   active: boolean
 }
 
@@ -31,10 +34,16 @@ export function useWindowDrag() {
       return
     }
     if (drag.wx === null || drag.wy === null) return
-    window.api.moveWindow({
-      x: drag.wx + (ev.screenX - drag.sx),
-      y: drag.wy + (ev.screenY - drag.sy)
-    })
+    const dx = Math.round(ev.screenX - drag.sx)
+    const dy = Math.round(ev.screenY - drag.sy)
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3) return
+    drag.moved = true
+    const nextX = drag.wx + dx
+    const nextY = drag.wy + dy
+    if (nextX === drag.lastX && nextY === drag.lastY) return
+    drag.lastX = nextX
+    drag.lastY = nextY
+    window.api.moveWindow({ x: nextX, y: nextY })
   }
 
   function onHeaderMouseDown(ev: MouseEvent): void {
@@ -54,6 +63,9 @@ export function useWindowDrag() {
       sy: ev.screenY,
       wx: null,
       wy: null,
+      moved: false,
+      lastX: null,
+      lastY: null,
       active: true
     }
     drag = session

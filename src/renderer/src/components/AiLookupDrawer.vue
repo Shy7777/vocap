@@ -249,7 +249,7 @@ onUnmounted(() => {
           rows="3"
           data-act="ai-lookup-input"
           placeholder="粘贴或输入英文单词、长难句、文档段落或报错信息…"
-          class="w-full resize-none rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
+          class="lexis-scroll w-full resize-none rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none"
           @keydown.meta.enter="runLookup"
           @keydown.ctrl.enter="runLookup"
         />

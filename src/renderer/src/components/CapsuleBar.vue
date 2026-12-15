@@ -114,6 +114,8 @@ interface DragSession {
   sy: number
   wx: number | null
   wy: number | null
+  lastX: number | null
+  lastY: number | null
   moved: boolean
   active: boolean
 }
@@ -145,6 +147,8 @@ function onMouseDown(ev: MouseEvent): void {
     sy: ev.screenY,
     wx: null,
     wy: null,
+    lastX: null,
+    lastY: null,
     moved: false,
     active: true
   }
@@ -173,13 +177,18 @@ function onMouseMove(ev: MouseEvent): void {
     return
   }
   if (drag.wx === null || drag.wy === null) return
-  const dx = ev.screenX - drag.sx
-  const dy = ev.screenY - drag.sy
+  const dx = Math.round(ev.screenX - drag.sx)
+  const dy = Math.round(ev.screenY - drag.sy)
   if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) {
     drag.moved = true
   }
   if (drag.moved) {
-    window.api.moveWindow({ x: drag.wx + dx, y: drag.wy + dy })
+    const nextX = drag.wx + dx
+    const nextY = drag.wy + dy
+    if (nextX === drag.lastX && nextY === drag.lastY) return
+    drag.lastX = nextX
+    drag.lastY = nextY
+    window.api.moveWindow({ x: nextX, y: nextY })
   }
 }
 

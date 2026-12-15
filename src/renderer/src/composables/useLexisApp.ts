@@ -14,8 +14,13 @@ import type {
   WordMark,
   WordMetaPatch
 } from '@shared/types'
-import { useAudio } from './useAudio'
+import { syncAudioTtsConfig, useAudio } from './useAudio'
 import { useWalkman } from './useWalkman'
+import {
+  eventToKeyToken,
+  matchActionForToken,
+  normalizeKeybindings
+} from '@renderer/utils/keybindings'
 
 export interface QuizOption {
   wordId: number
@@ -89,7 +94,7 @@ export function useLexisApp() {
   const dictationLaunch = ref<DictationLaunchOpts>({})
   const wordbookLaunch = ref<WordbookLaunchOpts>({})
   const aiLookupLaunch = ref<AiLookupLaunchOpts>({ initialTab: 'lookup', seq: 0 })
-  const settingsInitialTab = ref<'account' | 'window' | 'prefs' | 'ai'>('account')
+  const settingsInitialTab = ref<'account' | 'window' | 'prefs' | 'ai' | 'tts'>('account')
   const escHandlers: Array<() => boolean> = []
   let settingsSaveGen = 0
 
@@ -151,6 +156,18 @@ export function useLexisApp() {
     const w = currentWord.value
     if (!w) return null
     return detailMap[w.id] ?? null
+  })
+
+  const availableDetailTabs = computed<DetailTab[]>(() => {
+    const w = currentWord.value
+    const list: DetailTab[] = ['senses', 'ex', 'phr']
+    if (w?.root && (w.root.hl || w.root.pre || w.root.root || w.root.suf || w.root.mem)) {
+      list.push('root')
+    }
+    if ((w?.fam?.length || 0) > 0) list.push('fam')
+    list.push('syn')
+    if (state.value?.settings.ai?.enabled) list.push('ai')
+    return list
   })
 
   const totalWordsCount = computed(() => state.value?.words.length || 0)
@@ -578,7 +595,7 @@ export function useLexisApp() {
   }
 
   function openSettingsTab(
-    initialTab: 'account' | 'window' | 'prefs' | 'ai' = 'account',
+    initialTab: 'account' | 'window' | 'prefs' | 'ai' | 'tts' = 'account',
     pushHistory = false
   ): void {
     settingsInitialTab.value = initialTab
@@ -631,7 +648,11 @@ export function useLexisApp() {
       ...partial,
       walkman: partial.walkman ? { ...cur.walkman, ...partial.walkman } : cur.walkman,
       dictation: partial.dictation ? { ...cur.dictation, ...partial.dictation } : cur.dictation,
-      ai: partial.ai ? { ...cur.ai, ...partial.ai } : cur.ai
+      ai: partial.ai ? { ...cur.ai, ...partial.ai } : cur.ai,
+      tts: partial.tts ? { ...cur.tts, ...partial.tts } : cur.tts,
+      keybindings: partial.keybindings
+        ? { ...cur.keybindings, ...partial.keybindings }
+        : cur.keybindings
     }
     state.value.settings = nextSettings
     const myGen = ++settingsSaveGen
@@ -640,7 +661,9 @@ export function useLexisApp() {
       ...partial,
       ...(partial.walkman ? { walkman: { ...nextSettings.walkman } } : {}),
       ...(partial.dictation ? { dictation: { ...nextSettings.dictation } } : {}),
-      ...(partial.ai ? { ai: { ...nextSettings.ai } } : {})
+      ...(partial.ai ? { ai: { ...nextSettings.ai } } : {}),
+      ...(partial.tts ? { tts: { ...nextSettings.tts } } : {}),
+      ...(partial.keybindings ? { keybindings: { ...nextSettings.keybindings } } : {})
     }
     const updated = await window.api.saveSettings(payload)
     // Only commit returned state if no newer local update has happened in the meantime
@@ -815,6 +838,15 @@ export function useLexisApp() {
     }
   }
 
+  // Keep audio engine synced with latest custom TTS settings
+  watch(
+    () => state.value?.settings.tts,
+    (tts) => {
+      syncAudioTtsConfig(tts)
+    },
+    { immediate: true, deep: true }
+  )
+
   // Keep main process informed when a drawer overlay is open so hover won't auto-collapse
   watch(activeDrawer, (drawer) => {
     window.api.settingsOpen(drawer !== 'none')
@@ -908,34 +940,88 @@ export function useLexisApp() {
     if (activeDrawer.value !== 'none') return
     const tag = (ev.target as HTMLElement | null)?.tagName
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+    if (ev.metaKey || ev.ctrlKey) return
 
     const w = currentWord.value
     if (!w) return
 
-    if (ev.code === 'Space') {
+    const token = eventToKeyToken(ev)
+    if (!token) return
+
+    // In 4-choice quiz mode, digits 1-4 always select options 1-4
+    if (mode.value === 'quiz' && !ev.altKey && ['1', '2', '3', '4'].includes(token)) {
       ev.preventDefault()
-      if (mode.value === 'recall' && !revealed.value) {
+      void pickQuizOption(Number(token) - 1)
+      return
+    }
+
+    const kb = normalizeKeybindings(state.value?.settings.keybindings)
+    const action = matchActionForToken(token, kb)
+
+    if (action === 'known' || action === 'familiar' || action === 'fuzzy' || action === 'unknown') {
+      ev.preventDefault()
+      void markWord(action)
+      return
+    }
+    if (action === 'pronounce') {
+      ev.preventDefault()
+      if (token === 'Space' && mode.value === 'recall' && !revealed.value) {
         revealed.value = true
       } else {
         void audio.playWord(w, state.value?.settings.accent || 'US')
       }
-    } else if (ev.key === '1' || ev.key === '2' || ev.key === '3' || ev.key === '4') {
-      const n = Number(ev.key) - 1
-      if (mode.value === 'quiz') {
-        void pickQuizOption(n)
-      } else {
-        const marks: WordMark[] = ['known', 'familiar', 'fuzzy', 'unknown']
-        void markWord(marks[n])
-      }
-    } else if (ev.key === 'ArrowRight' || ev.key === 'Enter') {
+      return
+    }
+    if (action === 'next') {
       ev.preventDefault()
-      nextWord(false)
-    } else if (ev.key === 'ArrowLeft') {
+      if (mode.value === 'recall' && !revealed.value) {
+        revealed.value = true
+      } else {
+        nextWord(false)
+      }
+      return
+    }
+    if (action === 'prev') {
       ev.preventDefault()
       prevWord()
-    } else if (ev.key.toLowerCase() === 's') {
+      return
+    }
+    if (action === 'fav') {
+      ev.preventDefault()
       void toggleFav()
+      return
+    }
+    if (action === 'toggleExamples') {
+      ev.preventDefault()
+      if (mode.value === 'recall' && !revealed.value) {
+        revealed.value = true
+      }
+      tab.value = tab.value === 'ex' ? 'senses' : 'ex'
+      return
+    }
+    if (action === 'prevTab' || action === 'nextTab') {
+      ev.preventDefault()
+      if (mode.value === 'recall' && !revealed.value) {
+        revealed.value = true
+      }
+      const tabs = availableDetailTabs.value
+      const curIdx = Math.max(0, tabs.indexOf(tab.value))
+      const delta = action === 'nextTab' ? 1 : -1
+      tab.value = tabs[(curIdx + delta + tabs.length) % tabs.length]
+      return
+    }
+
+    // Ergonomic fallbacks when ArrowRight / Enter / ArrowLeft aren't rebound to another action
+    if (token === 'Enter' || token === 'ArrowRight') {
+      ev.preventDefault()
+      if (mode.value === 'recall' && !revealed.value) {
+        revealed.value = true
+      } else {
+        nextWord(false)
+      }
+    } else if (token === 'ArrowLeft') {
+      ev.preventDefault()
+      prevWord()
     }
   }
 

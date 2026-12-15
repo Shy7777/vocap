@@ -251,6 +251,14 @@ async function toggleReadStory(): Promise<void> {
     let anyPlayed = false
     for (let i = 0; i < sentences.length; i++) {
       if (myGen !== readGen) break
+      // Pre-synthesize the next sentence in background for zero-gap playback
+      if (i + 1 < sentences.length) {
+        window.api.ttsPrefetch({
+          text: sentences[i + 1],
+          lang: props.accent,
+          rate: playRate.value
+        })
+      }
       const ok = await audio.speakSentenceEnded(
         sentences[i],
         props.accent,
@@ -262,7 +270,7 @@ async function toggleReadStory(): Promise<void> {
     }
     if (myGen === readGen && !anyPlayed) {
       readStatusMsg.value =
-        '系统语音朗读未响应，请检查系统语音包设置，或点击文中单个词播放官方真人发音。'
+        '语音朗读未响应，请前往「设置 → 语音」试听或切换 Edge-TTS / 自定义 TTS。'
     }
   } finally {
     if (myGen === readGen) {

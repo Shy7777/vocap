@@ -10,6 +10,8 @@ import type {
   OverviewData,
   Settings,
   StudyPreferences,
+  TtsConfig,
+  TtsLang,
   WordMark,
   WordMetaPatch,
   WordSense
@@ -129,6 +131,20 @@ const api: LexisApi = {
     weakWords: Array<{ id: number; w: string; meaning?: string; mark: string }>
     favCount: number
   }) => ipcRenderer.invoke('ai-generate-coach-report', params),
+  // Custom TTS & Free Edge-TTS Fallback
+  ttsGetStatus: () => ipcRenderer.invoke('tts-get-status'),
+  ttsSetApiKey: (apiKey: string) => ipcRenderer.invoke('tts-set-api-key', apiKey),
+  ttsClearCache: () => ipcRenderer.invoke('tts-clear-cache'),
+  ttsSynthesize: (params: {
+    text: string
+    lang: TtsLang
+    rate?: number
+    overrideConfig?: Partial<TtsConfig>
+    overrideApiKey?: string
+    skipCache?: boolean
+  }) => ipcRenderer.invoke('tts-synthesize', params),
+  ttsPrefetch: (params: { text: string; lang: TtsLang; rate?: number }) =>
+    ipcRenderer.send('tts-prefetch', params),
   // Events
   onInit: (fn: (state: AppState) => void) => subscribe<AppState>('init', fn),
   onWordsUpdated: (fn: (patches: WordMetaPatch[]) => void) =>

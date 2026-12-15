@@ -96,6 +96,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         :show-example-image="app.state.value.settings.showExampleImage"
         :playing-key="app.audio.playingKey.value"
         :ai-config="app.state.value.settings.ai"
+        :keybindings="app.state.value.settings.keybindings"
         :queue-index="app.idx.value"
         :queue-length="app.queue.value.length"
         :register-esc-handler="app.registerEscHandler"
