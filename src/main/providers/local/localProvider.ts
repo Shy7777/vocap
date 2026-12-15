@@ -242,6 +242,38 @@ export class LocalVocabProvider implements VocabProvider {
     return this.db.exportFullBackupPayload()
   }
 
+  importBackupPayload(payload: Record<string, unknown>): {
+    importedBooks: number
+    mergedProgress: number
+    mergedDays: number
+  } {
+    const res = this.db.importBackupPayload(payload)
+    this.invalidate()
+    return res
+  }
+
+  enrichBookWithEcdict(
+    bookId: number,
+    lookupEcdict: (word: string) => DictLookupResult | null
+  ): { checkedCount: number; updatedCount: number } {
+    const res = this.db.enrichBookWithEcdict(bookId, lookupEcdict)
+    this.invalidate()
+    return res
+  }
+
+  addWordToNotebook(params: {
+    word: string
+    us?: string
+    uk?: string
+    senses?: WordItem['senses']
+    example?: string
+    exampleZh?: string
+  }): { bookId: number; wordId: number; added: boolean; bookName: string } {
+    const res = this.db.addWordToNotebook(params)
+    this.invalidate()
+    return res
+  }
+
   flush(): void {
     this.db.close()
   }

@@ -353,6 +353,51 @@ export interface StudyKeybindings {
 }
 
 export type DataSourceMode = 'cloud' | 'local'
+export type AppThemeMode = 'dark' | 'light'
+export type LocalSyncMode = 'off' | 'webdav' | 'folder'
+
+export interface OpenWordBookItem {
+  id: string
+  name: string
+  category: string
+  desc: string
+  approxCount: number
+  file: string
+  source: string
+}
+
+export interface LocalSyncConfig {
+  mode: LocalSyncMode
+  webdavUrl: string
+  webdavUser: string
+  webdavFile: string
+  folderPath: string
+  lastSyncAt: number
+}
+
+export interface LocalSyncStatus {
+  hasPassword: boolean
+  passwordMask: string
+}
+
+export interface LocalSyncResult {
+  ok: boolean
+  lastSyncAt?: number
+  importedBooks?: number
+  mergedProgress?: number
+  mergedDays?: number
+  message?: string
+  error?: string
+  state?: AppState
+}
+
+export interface UpdateCheckInfo {
+  currentVersion: string
+  latestVersion: string
+  hasUpdate: boolean
+  releaseUrl: string
+  checkedAt: number
+}
 
 export type FsrsState = 0 | 1 | 2 | 3 // 0=New, 1=Learning, 2=Review, 3=Relearning
 export type FsrsQueueOrder = 'mix' | 'review-first' | 'new-first'
@@ -430,6 +475,11 @@ export interface Settings {
   onlineDictFallback: boolean
   spellHintMode: SpellHintMode
   spellSound: boolean
+  theme: AppThemeMode
+  capsuleWordOnly: boolean
+  walkmanGlobalHotkeys: boolean
+  checkUpdates: boolean
+  localSync: LocalSyncConfig
   passThrough: boolean
   hoverExpand: boolean
   capsuleOpacity: number
@@ -822,6 +872,56 @@ export interface LexisApi {
     path?: string
     error?: string
   }>
+  localImportBackup: () => Promise<{
+    ok: boolean
+    canceled?: boolean
+    importedBooks?: number
+    mergedProgress?: number
+    mergedDays?: number
+    state?: AppState
+    error?: string
+  }>
+  localGetOpenCatalog: () => Promise<OpenWordBookItem[]>
+  localDownloadOpenBook: (id: string) => Promise<ImportWordbookResult & { enrichedCount?: number }>
+  localEnrichBookEcdict: (bookId: number) => Promise<{
+    ok: boolean
+    checkedCount?: number
+    updatedCount?: number
+    state?: AppState
+    error?: string
+  }>
+  localAddWord: (params: {
+    word: string
+    us?: string
+    uk?: string
+    senses?: WordSense[]
+    example?: string
+    exampleZh?: string
+  }) => Promise<{
+    ok: boolean
+    added?: boolean
+    bookName?: string
+    state?: AppState
+    error?: string
+  }>
+  // Local Cross-Device Sync (WebDAV / Sync Folder)
+  localSyncGetStatus: () => Promise<LocalSyncStatus>
+  localSyncSetPassword: (password: string) => Promise<LocalSyncStatus>
+  localSyncPickFolder: () => Promise<{ ok: boolean; canceled?: boolean; folderPath?: string }>
+  localSyncTestWebdav: (override?: {
+    webdavUrl?: string
+    webdavUser?: string
+    password?: string
+  }) => Promise<{ ok: boolean; message: string }>
+  localSyncNow: () => Promise<LocalSyncResult>
+  // App Update & Printable PDF Worksheet Export
+  appCheckUpdate: (force?: boolean) => Promise<UpdateCheckInfo | null>
+  exportDictationPdf: (params: {
+    title: string
+    subtitle?: string
+    words: Array<{ w: string; us?: string; uk?: string; meaning: string }>
+    includeAnswers?: boolean
+  }) => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>
   // General Dictionary & Offline MIT ECDICT
   dictGetStatus: () => Promise<EcdictStatus>
   dictDownloadEcdict: () => Promise<{ ok: boolean; status?: EcdictStatus; error?: string }>
@@ -838,7 +938,7 @@ export interface LexisApi {
   onWordsUpdated: (fn: (patches: WordMetaPatch[]) => void) => () => void
   onCollapsed: (fn: (collapsed: boolean) => void) => () => void
   onPause: (fn: (paused: boolean) => void) => () => void
-  onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) => () => void
+  onWalkmanCmd: (fn: (cmd: 'toggle' | 'next' | 'prev') => void) => () => void
   onOpenSettings: (fn: () => void) => () => void
   onAiStream: (fn: (ev: AiStreamEvent) => void) => () => void
   onOpenAiLookup: (fn: (text: string) => void) => () => void

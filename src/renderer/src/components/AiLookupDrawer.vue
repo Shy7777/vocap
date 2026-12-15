@@ -19,6 +19,7 @@ import type {
   AiLookupResult,
   AiNotebookItem,
   DictLookupResult,
+  DictLookupSource,
   WordItem
 } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
@@ -34,6 +35,7 @@ import WordLookupPopover from './WordLookupPopover.vue'
 
 const props = defineProps<{
   accent: AccentType
+  aiEnabled?: boolean
   initialText?: string
   initialTab?: 'lookup' | 'notebook'
   showBack?: boolean
@@ -64,6 +66,82 @@ const searchQuery = ref('')
 const lookedUp = ref<DictLookupResult | null>(null)
 const lookupLoading = ref(false)
 const selectedToken = ref<string | null>(null)
+
+// Instant AI-free dictionary lookup result
+const instantResult = ref<DictLookupResult | null>(null)
+const instantLoading = ref(false)
+const instantAddedMap = ref<Record<string, 'added' | 'exists'>>({})
+
+const SOURCE_LABELS: Record<DictLookupSource, string> = {
+  book: '在学词书',
+  'local-books': '本地词库',
+  ecdict: 'ECDICT 离线',
+  cloud: '云端词典',
+  youdao: '有道词典'
+}
+
+function extractSingleLookupTerm(raw: string): string | null {
+  const clean = raw
+    .trim()
+    .replace(/^[^a-zA-Z]+|[^a-zA-Z'.-]+$/g, '')
+    .trim()
+  if (!clean || clean.length > 48) return null
+  const words = clean.split(/\s+/)
+  if (words.length > 3) return null
+  if (!/[a-zA-Z]/.test(clean)) return null
+  return clean
+}
+
+async function runInstantLookup(raw: string): Promise<void> {
+  const term = focusWord.value.trim() || extractSingleLookupTerm(raw)
+  if (!term) {
+    instantResult.value = null
+    return
+  }
+  instantLoading.value = true
+  try {
+    const hit = await window.api.lookupWord(term)
+    instantResult.value = hit || {
+      query: term,
+      word: term,
+      us: '',
+      uk: '',
+      senses: []
+    }
+  } finally {
+    instantLoading.value = false
+  }
+}
+
+async function addInstantToLocalBook(hit: DictLookupResult): Promise<void> {
+  const key = (hit.word || hit.query).toLowerCase()
+  const res = await window.api.localAddWord({
+    word: hit.word || hit.query,
+    us: hit.us,
+    uk: hit.uk,
+    senses: (hit.senses || []).map((s) => ({ p: s.p || '', i: s.i || '' }))
+  })
+  if (res.ok) {
+    instantAddedMap.value = {
+      ...instantAddedMap.value,
+      [key]: res.added ? 'added' : 'exists'
+    }
+  }
+}
+
+async function addExtractedToLocalBook(word: string, meaning: string): Promise<void> {
+  const key = word.toLowerCase()
+  const res = await window.api.localAddWord({
+    word,
+    senses: meaning ? [{ p: '', i: meaning }] : []
+  })
+  if (res.ok) {
+    instantAddedMap.value = {
+      ...instantAddedMap.value,
+      [key]: res.added ? 'added' : 'exists'
+    }
+  }
+}
 
 async function onClickLookupWord(raw: string): Promise<void> {
   const clean = raw.trim()
@@ -121,6 +199,14 @@ async function runLookup(): Promise<void> {
   if (!clean) return
   activeTab.value = 'lookup'
   lastResult.value = null
+  // Always run instant local/ECDICT/Youdao dictionary lookup when input is a word/short term (zero AI needed)
+  void runInstantLookup(clean)
+  if (!props.aiEnabled) {
+    stream.cancel()
+    stream.text.value = ''
+    stream.error.value = ''
+    return
+  }
   const reqId = stream.begin('lookup')
   try {
     const res = await window.api.aiContextLookup({
@@ -216,9 +302,11 @@ onUnmounted(() => {
           <ChevronLeft class="h-4 w-4" />
         </Button>
         <BookMarked class="h-4 w-4 text-primary shrink-0" />
-        <h2 class="text-sm font-semibold tracking-tight truncate">语境精讲 · AI 生词本</h2>
+        <h2 class="text-sm font-semibold tracking-tight truncate">
+          {{ aiEnabled ? '快查 · 语境精讲 · 生词本' : '极速查词 · 生词本' }}
+        </h2>
       </div>
-      <Button variant="ghost" size="icon-sm" @click="emit('close')">
+      <Button variant="ghost" size="icon-sm" data-act="close-ai-lookup" @click="emit('close')">
         <X class="h-4 w-4" />
       </Button>
     </div>
@@ -230,9 +318,11 @@ onUnmounted(() => {
         @update:model-value="(v) => (activeTab = v as 'lookup' | 'notebook')"
       >
         <TabsList class="grid w-full grid-cols-2">
-          <TabsTrigger value="lookup" data-act="ai-lookup-tab">语境精讲</TabsTrigger>
+          <TabsTrigger value="lookup" data-act="ai-lookup-tab">
+            {{ aiEnabled ? '快查 / 精讲' : '极速查词' }}
+          </TabsTrigger>
           <TabsTrigger value="notebook" data-act="ai-notebook-tab">
-            本地 AI 生词本 ({{ notebook.length }})
+            AI 生词本 ({{ notebook.length }})
           </TabsTrigger>
         </TabsList>
       </Tabs>
@@ -280,8 +370,9 @@ onUnmounted(() => {
             :disabled="!inputText.trim()"
             @click="runLookup"
           >
-            <Sparkles class="h-3.5 w-3.5" />
-            精讲
+            <Sparkles v-if="aiEnabled" class="h-3.5 w-3.5" />
+            <Search v-else class="h-3.5 w-3.5" />
+            {{ aiEnabled ? '精讲' : '查词' }}
           </Button>
         </div>
         <p class="text-[10.5px] text-muted-foreground">
@@ -289,8 +380,153 @@ onUnmounted(() => {
           <kbd class="rounded bg-white/10 px-1 py-0.5 font-mono text-[10px] text-foreground/85">{{
             isMac ? '⌘⇧E' : 'Ctrl+Shift+E'
           }}</kbd>
-          即可自动读取剪贴板精讲。
+          免 AI 秒查 ECDICT / 有道并一键加入本地 FSRS 生词本。
         </p>
+      </Card>
+
+      <!-- Instant AI-free Dictionary Card -->
+      <Card
+        v-if="instantLoading || instantResult"
+        data-card="instant-lookup-result"
+        class="space-y-2 border-emerald-400/25 bg-emerald-500/[0.05] p-3"
+      >
+        <div v-if="instantLoading && !instantResult" class="text-xs text-muted-foreground">
+          正在从离线词典 / 在线词典查询…
+        </div>
+        <template v-else-if="instantResult">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-base font-bold text-foreground">{{ instantResult.query }}</span>
+              <span
+                v-if="
+                  instantResult.lemma && instantResult.lemma !== instantResult.query.toLowerCase()
+                "
+                class="text-[11px] text-muted-foreground"
+              >
+                → {{ instantResult.word }}
+              </span>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/12 px-1.5 py-0.5 font-mono text-[10.5px] text-primary hover:bg-primary/20 cursor-pointer"
+                @click="
+                  audio.speak(
+                    instantResult.query,
+                    'UK',
+                    `instant-uk:${instantResult.query}`,
+                    instantResult.lemma
+                  )
+                "
+              >
+                <span>英</span>
+                <span v-if="instantResult.uk || instantResult.us">
+                  /{{ instantResult.uk || instantResult.us }}/
+                </span>
+                <Volume2 class="h-2.5 w-2.5" />
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground hover:text-foreground cursor-pointer"
+                @click="
+                  audio.speak(
+                    instantResult.query,
+                    'US',
+                    `instant-us:${instantResult.query}`,
+                    instantResult.lemma
+                  )
+                "
+              >
+                <span>美</span>
+                <Volume2 class="h-2.5 w-2.5 text-primary" />
+              </button>
+              <Badge v-if="instantResult.source" variant="secondary" class="text-[9.5px]">
+                {{ SOURCE_LABELS[instantResult.source] }}
+              </Badge>
+            </div>
+          </div>
+
+          <div v-if="instantResult.senses.length" class="space-y-1">
+            <div
+              v-for="(s, idx) in instantResult.senses.slice(0, 5)"
+              :key="idx"
+              class="text-xs leading-relaxed text-foreground/90"
+            >
+              <span v-if="s.p" class="mr-1.5 font-serif italic text-primary">{{ s.p }}</span>
+              <span>{{ s.i }}</span>
+            </div>
+          </div>
+          <p v-else class="text-[11px] text-muted-foreground">
+            未在离线词典或在线词典中查到该词释义；可在「偏好」页一键安装 77 万词 ECDICT 离线大词库。
+          </p>
+
+          <div class="flex items-center gap-1.5 pt-1">
+            <Button
+              variant="default"
+              size="xs"
+              class="h-7 px-2.5 text-[11px]"
+              data-act="instant-add-local"
+              :disabled="
+                !!instantAddedMap[(instantResult.word || instantResult.query).toLowerCase()]
+              "
+              @click="addInstantToLocalBook(instantResult)"
+            >
+              <BookmarkCheck
+                v-if="instantAddedMap[(instantResult.word || instantResult.query).toLowerCase()]"
+                class="h-3 w-3"
+              />
+              <BookmarkPlus v-else class="h-3 w-3" />
+              {{
+                instantAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                'added'
+                  ? '已加入本地生词本 ✓'
+                  : instantAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                      'exists'
+                    ? '已在本地生词本'
+                    : '加入本地 FSRS 生词本'
+              }}
+            </Button>
+            <Button
+              v-if="instantResult.senses.length"
+              variant="outline"
+              size="xs"
+              class="h-7 px-2 text-[11px]"
+              :disabled="
+                notebookWordSet.has((instantResult.word || instantResult.query).toLowerCase())
+              "
+              @click="
+                addToNotebook(
+                  instantResult.word || instantResult.query,
+                  instantResult.senses.map((s) => `${s.p ? s.p + ' ' : ''}${s.i}`).join('；')
+                )
+              "
+            >
+              {{
+                notebookWordSet.has((instantResult.word || instantResult.query).toLowerCase())
+                  ? '已存 AI 本'
+                  : '+ AI 本'
+              }}
+            </Button>
+          </div>
+        </template>
+      </Card>
+
+      <!-- Hint to optionally enable AI when off -->
+      <Card
+        v-if="!aiEnabled"
+        class="flex items-center justify-between gap-2 border-white/[0.08] bg-white/[0.025] px-3 py-2.5"
+      >
+        <div class="min-w-0 text-[11px] text-muted-foreground">
+          当前为<span class="font-medium text-foreground">免 AI 极速词典模式</span
+          >；如需长难句语法拆解与段落精讲，可开启 AI 增强。
+        </div>
+        <Button
+          variant="soft"
+          size="xs"
+          class="shrink-0"
+          data-act="lookup-open-ai-settings"
+          @click="emit('openAiSettings')"
+        >
+          配置 AI
+        </Button>
       </Card>
 
       <div
@@ -356,21 +592,33 @@ onUnmounted(() => {
               </div>
               <div class="truncate text-[11px] text-muted-foreground">{{ item.meaning }}</div>
             </div>
-            <Button
-              variant="soft"
-              size="xs"
-              class="h-6 shrink-0 px-2 text-[10.5px]"
-              :data-act="`ai-add-nb-${item.word}`"
-              :disabled="notebookWordSet.has(item.word.toLowerCase())"
-              @click="addToNotebook(item.word, item.meaning)"
-            >
-              <BookmarkCheck
-                v-if="notebookWordSet.has(item.word.toLowerCase())"
-                class="h-3 w-3 text-emerald-400"
-              />
-              <BookmarkPlus v-else class="h-3 w-3" />
-              {{ notebookWordSet.has(item.word.toLowerCase()) ? '已收录' : '收录' }}
-            </Button>
+            <div class="flex items-center gap-1 shrink-0">
+              <Button
+                variant="outline"
+                size="xs"
+                class="h-6 px-1.5 text-[10px]"
+                :disabled="!!instantAddedMap[item.word.toLowerCase()]"
+                title="加入本地 FSRS 生词本"
+                @click="addExtractedToLocalBook(item.word, item.meaning)"
+              >
+                {{ instantAddedMap[item.word.toLowerCase()] ? '已入本地' : '+ FSRS' }}
+              </Button>
+              <Button
+                variant="soft"
+                size="xs"
+                class="h-6 px-2 text-[10.5px]"
+                :data-act="`ai-add-nb-${item.word}`"
+                :disabled="notebookWordSet.has(item.word.toLowerCase())"
+                @click="addToNotebook(item.word, item.meaning)"
+              >
+                <BookmarkCheck
+                  v-if="notebookWordSet.has(item.word.toLowerCase())"
+                  class="h-3 w-3 text-emerald-400"
+                />
+                <BookmarkPlus v-else class="h-3 w-3" />
+                {{ notebookWordSet.has(item.word.toLowerCase()) ? '已收录' : '收录' }}
+              </Button>
+            </div>
           </div>
         </div>
       </Card>

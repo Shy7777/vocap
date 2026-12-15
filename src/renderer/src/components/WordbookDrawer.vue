@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  FileDown,
   Filter,
   Headphones,
   PenTool,
@@ -51,6 +52,7 @@ const emit = defineEmits<{
   toggleFav: [id: number]
   openWalkman: [wordIds: number[], title: string]
   openDictation: [wordIds: number[], title: string]
+  toast: [message: string, tone?: 'default' | 'success' | 'warning']
 }>()
 
 const audio = useAudio()
@@ -323,9 +325,46 @@ function launchWalkman(): void {
   emit('openWalkman', currentFilteredWordIds.value, currentLaunchTitle('随身听'))
 }
 
+const exportingPdf = ref(false)
+
 function launchDictation(): void {
   if (!currentFilteredWordIds.value.length) return
   emit('openDictation', currentFilteredWordIds.value, currentLaunchTitle('听写'))
+}
+
+async function exportPdfWorksheet(): Promise<void> {
+  if (exportingPdf.value || !currentFilteredWordIds.value.length) return
+  exportingPdf.value = true
+  try {
+    const words = currentFilteredWordIds.value
+      .map((id) => wordById.value.get(id))
+      .filter((w): w is WordItem => !!w)
+      .map((w) => ({
+        w: w.w,
+        us: w.us || undefined,
+        uk: w.uk || undefined,
+        meaning: (w.senses || [])
+          .slice(0, 2)
+          .map((s) => `${s.p ? `${s.p} ` : ''}${s.i}`)
+          .join('；')
+      }))
+    const tabLabel = tabsMeta.value.find((t) => t.key === activeTab.value)?.label || '词表'
+    const res = await window.api.exportDictationPdf({
+      title: `${props.book.name} · ${tabLabel}`,
+      subtitle: `共 ${words.length} 词 · 含参考答案页`,
+      words,
+      includeAnswers: true
+    })
+    if (res.ok && !res.canceled) {
+      emit('toast', `默写纸 PDF 已导出：${res.path}`, 'success')
+    } else if (!res.ok) {
+      emit('toast', `导出失败：${res.error || '未知错误'}`, 'warning')
+    }
+  } catch (err) {
+    emit('toast', `导出失败：${err instanceof Error ? err.message : String(err)}`, 'warning')
+  } finally {
+    exportingPdf.value = false
+  }
 }
 
 function goBack(): void {
@@ -634,7 +673,19 @@ onUnmounted(() => {
           <Button
             variant="outline"
             size="sm"
-            class="h-8 gap-1.5 text-xs"
+            class="h-8 gap-1 px-2.5 text-xs"
+            :disabled="currentFilteredWordIds.length === 0 || exportingPdf"
+            data-act="wordbook-export-pdf"
+            title="导出当前词表为可打印 A4 单词默写纸（PDF + 参考答案页）"
+            @click="exportPdfWorksheet"
+          >
+            <FileDown class="h-3.5 w-3.5 text-emerald-400" />
+            {{ exportingPdf ? '导出中…' : '默写纸' }}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8 gap-1 px-2.5 text-xs"
             :disabled="currentFilteredWordIds.length === 0"
             data-act="wordbook-to-walkman"
             @click="launchWalkman"
@@ -645,7 +696,7 @@ onUnmounted(() => {
           <Button
             variant="default"
             size="sm"
-            class="h-8 gap-1.5 text-xs"
+            class="h-8 gap-1 px-2.5 text-xs"
             :disabled="currentFilteredWordIds.length === 0"
             data-act="wordbook-to-dictation"
             @click="launchDictation"

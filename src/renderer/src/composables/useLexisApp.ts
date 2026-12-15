@@ -798,7 +798,8 @@ export function useLexisApp() {
       tts: partial.tts ? { ...cur.tts, ...partial.tts } : cur.tts,
       keybindings: partial.keybindings
         ? { ...cur.keybindings, ...partial.keybindings }
-        : cur.keybindings
+        : cur.keybindings,
+      localSync: partial.localSync ? { ...cur.localSync, ...partial.localSync } : cur.localSync
     }
     state.value.settings = nextSettings
     const myGen = ++settingsSaveGen
@@ -1291,6 +1292,7 @@ export function useLexisApp() {
     offWalkmanCmd = window.api.onWalkmanCmd((cmd) => {
       if (cmd === 'toggle') walkman.togglePlay()
       else if (cmd === 'next') walkman.step(1)
+      else if (cmd === 'prev') walkman.step(-1)
     })
     offOpenSettings = window.api.onOpenSettings(() => {
       openSettingsTab('account', false)

@@ -164,6 +164,37 @@ const api: LexisApi = {
   localDeleteWordbook: (bookId: number) => ipcRenderer.invoke('local-delete-wordbook', bookId),
   localExportWordbook: (bookId: number) => ipcRenderer.invoke('local-export-wordbook', bookId),
   localExportBackup: () => ipcRenderer.invoke('local-export-backup'),
+  localImportBackup: () => ipcRenderer.invoke('local-import-backup'),
+  localGetOpenCatalog: () => ipcRenderer.invoke('local-get-open-catalog'),
+  localDownloadOpenBook: (id: string) => ipcRenderer.invoke('local-download-open-book', id),
+  localEnrichBookEcdict: (bookId: number) => ipcRenderer.invoke('local-enrich-book-ecdict', bookId),
+  localAddWord: (params: {
+    word: string
+    us?: string
+    uk?: string
+    senses?: WordSense[]
+    example?: string
+    exampleZh?: string
+  }) => ipcRenderer.invoke('local-add-word', params),
+  // Local Cross-Device Sync (WebDAV / Sync Folder)
+  localSyncGetStatus: () => ipcRenderer.invoke('local-sync-get-status'),
+  localSyncSetPassword: (password: string) =>
+    ipcRenderer.invoke('local-sync-set-password', password),
+  localSyncPickFolder: () => ipcRenderer.invoke('local-sync-pick-folder'),
+  localSyncTestWebdav: (override?: {
+    webdavUrl?: string
+    webdavUser?: string
+    password?: string
+  }) => ipcRenderer.invoke('local-sync-test-webdav', override),
+  localSyncNow: () => ipcRenderer.invoke('local-sync-now'),
+  // App Update & Printable PDF Worksheet Export
+  appCheckUpdate: (force?: boolean) => ipcRenderer.invoke('app-check-update', force),
+  exportDictationPdf: (params: {
+    title: string
+    subtitle?: string
+    words: Array<{ w: string; us?: string; uk?: string; meaning: string }>
+    includeAnswers?: boolean
+  }) => ipcRenderer.invoke('export-dictation-pdf', params),
   // General Dictionary & Offline MIT ECDICT
   dictGetStatus: () => ipcRenderer.invoke('dict-get-status'),
   dictDownloadEcdict: () => ipcRenderer.invoke('dict-download-ecdict'),
@@ -176,8 +207,8 @@ const api: LexisApi = {
     subscribe<WordMetaPatch[]>('words-updated', fn),
   onCollapsed: (fn: (collapsed: boolean) => void) => subscribe<boolean>('collapsed', fn),
   onPause: (fn: (paused: boolean) => void) => subscribe<boolean>('pause', fn),
-  onWalkmanCmd: (fn: (cmd: 'toggle' | 'next') => void) =>
-    subscribe<'toggle' | 'next'>('walkman-cmd', fn),
+  onWalkmanCmd: (fn: (cmd: 'toggle' | 'next' | 'prev') => void) =>
+    subscribe<'toggle' | 'next' | 'prev'>('walkman-cmd', fn),
   onOpenSettings: (fn: () => void) => subscribe<void>('open-settings', fn),
   onAiStream: (fn: (ev: AiStreamEvent) => void) => subscribe<AiStreamEvent>('ai-stream', fn),
   onOpenAiLookup: (fn: (text: string) => void) => subscribe<string>('open-ai-lookup', fn),

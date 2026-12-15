@@ -94,14 +94,28 @@ export const DEFAULT_KEYBINDINGS: Settings['keybindings'] = {
   nextTab: ''
 }
 
+export const DEFAULT_LOCAL_SYNC: Settings['localSync'] = {
+  mode: 'off',
+  webdavUrl: 'https://dav.jianguoyun.com/dav/Vocap/',
+  webdavUser: '',
+  webdavFile: 'vocap-sync.json',
+  folderPath: '',
+  lastSyncAt: 0
+}
+
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 12,
+  settingsVersion: 13,
   dataSource: 'cloud',
   fsrsRetention: 0.9,
   fsrsQueueOrder: 'mix',
   onlineDictFallback: true,
   spellHintMode: 'first',
   spellSound: true,
+  theme: 'dark',
+  capsuleWordOnly: false,
+  walkmanGlobalHotkeys: false,
+  checkUpdates: true,
+  localSync: { ...DEFAULT_LOCAL_SYNC },
   passThrough: false,
   hoverExpand: false,
   capsuleOpacity: 0.82,
@@ -237,7 +251,8 @@ export class VocapStore {
       dictation: { ...DEFAULT_DICTATION, ...(rawSettings.dictation || {}) },
       ai: { ...DEFAULT_AI_CONFIG, ...(rawSettings.ai || {}) },
       tts: { ...DEFAULT_TTS_CONFIG, ...(rawSettings.tts || {}) },
-      keybindings: { ...DEFAULT_KEYBINDINGS, ...(rawSettings.keybindings || {}) }
+      keybindings: { ...DEFAULT_KEYBINDINGS, ...(rawSettings.keybindings || {}) },
+      localSync: { ...DEFAULT_LOCAL_SYNC, ...(rawSettings.localSync || {}) }
     }
     const ver = Number(rawSettings.settingsVersion ?? 1)
     let migrated = false
@@ -315,8 +330,24 @@ export class VocapStore {
       }
       migrated = true
     }
+    if (ver < 13) {
+      if (rawSettings.theme !== 'dark' && rawSettings.theme !== 'light') {
+        this.settings.theme = 'dark'
+      }
+      if (typeof rawSettings.capsuleWordOnly !== 'boolean') {
+        this.settings.capsuleWordOnly = false
+      }
+      if (typeof rawSettings.walkmanGlobalHotkeys !== 'boolean') {
+        this.settings.walkmanGlobalHotkeys = false
+      }
+      if (typeof rawSettings.checkUpdates !== 'boolean') {
+        this.settings.checkUpdates = true
+      }
+      this.settings.localSync = { ...DEFAULT_LOCAL_SYNC, ...(rawSettings.localSync || {}) }
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 12
+      this.settings.settingsVersion = 13
       this.saveSettings()
     }
 

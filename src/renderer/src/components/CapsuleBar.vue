@@ -13,6 +13,7 @@ const props = defineProps<{
   totalCount: number
   fav: boolean
   paused: boolean
+  wordOnly?: boolean
   walkman?: WalkmanController
 }>()
 
@@ -87,6 +88,7 @@ watch(
     () => phonetic.value,
     () => props.accent,
     () => props.fav,
+    () => props.wordOnly,
     () => props.learnedCount,
     () => props.totalCount,
     () => wmSubtitleKind.value,
@@ -265,8 +267,8 @@ onUnmounted(() => {
       <span class="h-2 w-2 rounded-full shrink-0" />
       <template v-if="displayWord">
         <span class="text-[15px] font-semibold tracking-tight">{{ displayWord.w }}</span>
-        <span v-if="phonetic" class="font-mono text-[11.5px]">/{{ phonetic }}/</span>
-        <span class="text-[12.5px]">{{ shortMeaning }}</span>
+        <span v-if="!wordOnly && phonetic" class="font-mono text-[11.5px]">/{{ phonetic }}/</span>
+        <span v-if="!wordOnly" class="text-[12.5px]">{{ shortMeaning }}</span>
       </template>
       <span v-else class="text-xs">
         {{
@@ -296,7 +298,7 @@ onUnmounted(() => {
         ? '点击展开随身听 · 右键菜单 · 按住拖动位置'
         : '点击展开学习卡 · 右键菜单 · 按住拖动位置'
     "
-    :data-capsule-mode="isWalkman ? 'walkman' : 'study'"
+    :data-capsule-mode="isWalkman ? 'walkman' : wordOnly ? 'stealth' : 'study'"
     @mouseenter="emit('hoverChange', true)"
     @mouseleave="emit('hoverChange', false)"
     @mousedown="onMouseDown"
@@ -437,10 +439,13 @@ onUnmounted(() => {
         <span class="text-[15px] font-semibold tracking-tight text-foreground shrink-0">
           {{ displayWord.w }}
         </span>
-        <span v-if="phonetic" class="font-mono text-[11.5px] text-muted-foreground shrink-0">
+        <span
+          v-if="!wordOnly && phonetic"
+          class="font-mono text-[11.5px] text-muted-foreground shrink-0"
+        >
           /{{ phonetic }}/
         </span>
-        <span class="min-w-0 flex-1 truncate text-[12.5px] text-white/78">
+        <span v-if="!wordOnly" class="min-w-0 flex-1 truncate text-[12.5px] text-foreground/80">
           {{ shortMeaning }}
         </span>
       </template>
@@ -457,7 +462,7 @@ onUnmounted(() => {
       <div v-if="totalCount > 0" class="flex items-center gap-1.5 shrink-0">
         <Star v-if="fav" class="h-3.5 w-3.5 fill-primary text-primary shrink-0" />
         <span
-          class="rounded-full bg-white/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-white/60"
+          class="rounded-full bg-white/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-muted-foreground"
         >
           {{ learnedCount }}/{{ totalCount }}
         </span>

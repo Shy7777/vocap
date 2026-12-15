@@ -1,15 +1,21 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   BookOpen,
   Brain,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardPaste,
+  CloudDownload,
   Database,
   Download,
   FileUp,
   FolderOpen,
+  Loader2,
+  Sparkles,
   Trash2,
+  Upload,
   X
 } from '@lucide/vue'
 import type {
@@ -17,20 +23,24 @@ import type {
   BookMeta,
   FsrsQueueOrder,
   ImportWordbookPreview,
-  LocalWordBookMeta
+  LocalSyncConfig,
+  LocalWordBookMeta,
+  OpenWordBookItem
 } from '@shared/types'
 import type { FsrsBookStats } from '@shared/fsrs'
 import { Button } from '@renderer/components/ui/button'
 import { Badge } from '@renderer/components/ui/badge'
 import { Card } from '@renderer/components/ui/card'
 import { Input } from '@renderer/components/ui/input'
+import LocalSyncCard from './LocalSyncCard.vue'
 
-defineProps<{
+const props = defineProps<{
   books: LocalWordBookMeta[]
   activeBook: BookMeta
   fsrsRetention: number
   fsrsQueueOrder: FsrsQueueOrder
   fsrsStats?: FsrsBookStats
+  localSync: LocalSyncConfig
 }>()
 
 const emit = defineEmits<{
@@ -38,6 +48,7 @@ const emit = defineEmits<{
   deleteBook: [bookId: number]
   imported: [state: AppState]
   updateFsrs: [partial: { fsrsRetention?: number; fsrsQueueOrder?: FsrsQueueOrder }]
+  updateLocalSync: [partial: Partial<LocalSyncConfig>]
 }>()
 
 const RETENTION_PRESETS: Array<{ value: number; label: string; hint: string }> = [
@@ -60,6 +71,113 @@ const importDesc = ref('')
 const busy = ref(false)
 const statusMsg = ref('')
 const statusErr = ref(false)
+
+// Open-Source Wordbook Catalog
+const catalog = ref<OpenWordBookItem[]>([])
+const catalogOpen = ref(props.books.length === 0)
+const catalogCategory = ref('全部')
+const downloadingId = ref<string | null>(null)
+const enrichingId = ref<number | null>(null)
+const restoring = ref(false)
+
+const catalogCategories = computed(() => {
+  const cats = Array.from(new Set(catalog.value.map((b) => b.category)))
+  return ['全部', ...cats]
+})
+
+const filteredCatalog = computed(() =>
+  catalogCategory.value === '全部'
+    ? catalog.value
+    : catalog.value.filter((b) => b.category === catalogCategory.value)
+)
+
+async function loadCatalog(): Promise<void> {
+  try {
+    catalog.value = await window.api.localGetOpenCatalog()
+  } catch {
+    // ignore
+  }
+}
+
+async function downloadOpenBook(item: OpenWordBookItem): Promise<void> {
+  if (downloadingId.value) return
+  downloadingId.value = item.id
+  statusErr.value = false
+  statusMsg.value = `正在下载开源词书「${item.name}」…`
+  try {
+    const res = await window.api.localDownloadOpenBook(item.id)
+    if (res.ok && res.state) {
+      statusErr.value = false
+      const enrichHint =
+        res.enrichedCount && res.enrichedCount > 0
+          ? `，并已用 ECDICT 自动补全 ${res.enrichedCount} 词`
+          : ''
+      statusMsg.value = `已导入「${res.book?.name || item.name}」（共 ${res.book?.count ?? 0} 词${enrichHint}）`
+      emit('imported', res.state)
+    } else {
+      statusErr.value = true
+      statusMsg.value = res.error || '下载开源词书失败'
+    }
+  } catch (err) {
+    statusErr.value = true
+    statusMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    downloadingId.value = null
+  }
+}
+
+async function enrichBook(book: LocalWordBookMeta): Promise<void> {
+  if (enrichingId.value !== null) return
+  enrichingId.value = book.id
+  statusErr.value = false
+  statusMsg.value = `正在使用本地离线 ECDICT 补全「${book.name}」…`
+  try {
+    const res = await window.api.localEnrichBookEcdict(book.id)
+    if (res.ok) {
+      statusErr.value = false
+      statusMsg.value =
+        res.updatedCount && res.updatedCount > 0
+          ? `已扫描 ${res.checkedCount ?? 0} 词，成功补全 ${res.updatedCount} 条音标/中文释义`
+          : `已扫描 ${res.checkedCount ?? 0} 词，所有可匹配词条均已完整`
+      if (res.state) emit('imported', res.state)
+    } else {
+      statusErr.value = true
+      statusMsg.value = res.error || 'ECDICT 补全失败'
+    }
+  } catch (err) {
+    statusErr.value = true
+    statusMsg.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    enrichingId.value = null
+  }
+}
+
+async function restoreBackup(): Promise<void> {
+  if (restoring.value) return
+  restoring.value = true
+  statusErr.value = false
+  statusMsg.value = ''
+  try {
+    const res = await window.api.localImportBackup()
+    if (res.ok && !res.canceled) {
+      statusErr.value = false
+      statusMsg.value = `备份恢复成功（导入 ${res.importedBooks ?? 0} 本词书 / 合并 ${res.mergedProgress ?? 0} 条 FSRS 进度 / ${res.mergedDays ?? 0} 天统计）`
+      if (res.state) emit('imported', res.state)
+    } else if (!res.ok) {
+      statusErr.value = true
+      statusMsg.value = `恢复失败：${res.error || '备份文件格式无效'}`
+    }
+  } catch (err) {
+    statusErr.value = true
+    statusMsg.value = `恢复失败：${err instanceof Error ? err.message : String(err)}`
+  } finally {
+    restoring.value = false
+  }
+}
+
+onMounted(() => {
+  void loadCatalog()
+})
 
 function clearPreview(): void {
   preview.value = null
@@ -313,6 +431,78 @@ function formatLabel(fmt: string): string {
       </p>
     </Card>
 
+    <!-- Open-Source Wordbook Catalog (Runtime Fetch, Zero Bundled Content) -->
+    <Card class="space-y-2.5 p-3.5" data-card="open-catalog">
+      <button
+        type="button"
+        data-act="toggle-open-catalog"
+        class="flex w-full items-center justify-between gap-2 text-left cursor-pointer"
+        @click="catalogOpen = !catalogOpen"
+      >
+        <div class="flex items-center gap-1.5">
+          <CloudDownload class="h-3.5 w-3.5 text-emerald-400" />
+          <span class="text-xs font-semibold text-foreground">开源词书市场（一键拉取）</span>
+          <Badge variant="outline" class="font-mono text-[9.5px]">{{ catalog.length }} 本</Badge>
+        </div>
+        <ChevronUp v-if="catalogOpen" class="h-3.5 w-3.5 text-muted-foreground" />
+        <ChevronDown v-else class="h-3.5 w-3.5 text-muted-foreground" />
+      </button>
+
+      <template v-if="catalogOpen">
+        <p class="text-[10.5px] leading-relaxed text-muted-foreground">
+          运行时按需从 GitHub 社区开源词库拉取入本机 SQLite（安装包零内置）；若已安装 ECDICT
+          将自动补全音标与释义。
+        </p>
+
+        <div class="flex flex-wrap gap-1">
+          <button
+            v-for="cat in catalogCategories"
+            :key="cat"
+            type="button"
+            class="rounded-full border px-2 py-0.5 text-[10.5px] transition-colors cursor-pointer"
+            :class="
+              catalogCategory === cat
+                ? 'border-emerald-400/50 bg-emerald-500/18 text-emerald-300'
+                : 'border-white/10 bg-white/[0.03] text-muted-foreground hover:text-foreground'
+            "
+            @click="catalogCategory = cat"
+          >
+            {{ cat }}
+          </button>
+        </div>
+
+        <div class="lexis-scroll max-h-[215px] space-y-1.5 overflow-y-auto pr-0.5">
+          <div
+            v-for="item in filteredCatalog"
+            :key="item.id"
+            class="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 py-2"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span class="truncate text-xs font-medium text-foreground">{{ item.name }}</span>
+                <Badge variant="secondary" class="shrink-0 font-mono text-[9px]">
+                  ~{{ item.approxCount }}
+                </Badge>
+              </div>
+              <div class="mt-0.5 truncate text-[10px] text-muted-foreground">{{ item.desc }}</div>
+            </div>
+            <Button
+              variant="soft"
+              size="xs"
+              class="h-6 shrink-0 px-2 text-[10.5px]"
+              :data-open-book="item.id"
+              :disabled="downloadingId !== null"
+              @click="downloadOpenBook(item)"
+            >
+              <Loader2 v-if="downloadingId === item.id" class="h-3 w-3 animate-spin" />
+              <CloudDownload v-else class="h-3 w-3" />
+              {{ downloadingId === item.id ? '拉取中' : '导入' }}
+            </Button>
+          </div>
+        </div>
+      </template>
+    </Card>
+
     <!-- FSRS-5 Memory Engine Card -->
     <Card class="space-y-2.5 p-3.5" data-card="fsrs-settings">
       <div class="flex items-center justify-between gap-2">
@@ -410,16 +600,30 @@ function formatLabel(fmt: string): string {
           <BookOpen class="h-3.5 w-3.5 text-primary" />
           本机已导入词书（{{ books.length }}）
         </span>
-        <Button
-          v-if="books.length"
-          variant="ghost"
-          size="xs"
-          class="h-6 px-2 text-[10.5px] text-muted-foreground hover:text-foreground"
-          @click="exportBackup"
-        >
-          <Download class="h-3 w-3" />
-          全库备份
-        </Button>
+        <div class="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="xs"
+            data-act="local-restore-backup"
+            class="h-6 px-2 text-[10.5px] text-muted-foreground hover:text-foreground"
+            :disabled="restoring"
+            @click="restoreBackup"
+          >
+            <Upload class="h-3 w-3" />
+            恢复备份
+          </Button>
+          <Button
+            v-if="books.length"
+            variant="ghost"
+            size="xs"
+            data-act="local-export-backup"
+            class="h-6 px-2 text-[10.5px] text-muted-foreground hover:text-foreground"
+            @click="exportBackup"
+          >
+            <Download class="h-3 w-3" />
+            全库备份
+          </Button>
+        </div>
       </div>
 
       <div v-if="books.length" class="space-y-1.5">
@@ -460,6 +664,18 @@ function formatLabel(fmt: string): string {
             <Button
               variant="ghost"
               size="icon-sm"
+              class="h-6 w-6 text-muted-foreground hover:text-amber-300"
+              title="使用本地离线 ECDICT 一键补全音标与中文释义"
+              :data-local-enrich="b.id"
+              :disabled="enrichingId !== null"
+              @click="enrichBook(b)"
+            >
+              <Loader2 v-if="enrichingId === b.id" class="h-3 w-3 animate-spin text-primary" />
+              <Sparkles v-else class="h-3 w-3" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
               class="h-6 w-6 text-muted-foreground hover:text-foreground"
               title="导出该词书为 JSON"
               @click="exportBook(b.id)"
@@ -487,9 +703,16 @@ function formatLabel(fmt: string): string {
         <Database class="h-5 w-5 text-muted-foreground/70" />
         <p class="text-xs text-muted-foreground">尚未导入本地词书</p>
         <p class="text-[10.5px] text-muted-foreground/75">
-          点上方「选择本地文件」或「粘贴词表导入」即可免登录开背
+          点上方「开源词书市场」一键拉取，或导入自定义词表文件
         </p>
       </div>
     </Card>
+
+    <!-- Cross-Device Local Sync (WebDAV / Sync Folder) -->
+    <LocalSyncCard
+      :config="localSync"
+      @save-config="(partial) => emit('updateLocalSync', partial)"
+      @synced="(st) => emit('imported', st)"
+    />
   </div>
 </template>

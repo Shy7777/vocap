@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watchEffect } from 'vue'
 import { useLexisApp } from './composables/useLexisApp'
 import { buildRecentCalendar } from './utils/date'
 import CapsuleBar from './components/CapsuleBar.vue'
@@ -29,6 +29,12 @@ const rootStyle = computed(() => {
     '--lexis-capsule-alpha': String(s?.capsuleOpacity ?? 0.82),
     '--lexis-card-alpha': String(s?.cardOpacity ?? 0.92)
   }
+})
+
+watchEffect(() => {
+  const isLight = app.state.value?.settings.theme === 'light'
+  document.documentElement.classList.toggle('theme-light', isLight)
+  document.documentElement.classList.toggle('dark', !isLight)
 })
 
 function collapseCard(): void {
@@ -67,6 +73,7 @@ function onAppContextMenu(ev: MouseEvent): void {
       :total-count="app.totalWordsCount.value"
       :fav="app.currentWord.value ? app.isFav(app.currentWord.value.id) : false"
       :paused="app.paused.value"
+      :word-only="!!app.state.value.settings.capsuleWordOnly"
       :walkman="app.walkman"
       @hover-change="(h) => (app.capsuleHovered.value = h)"
     />
@@ -260,6 +267,7 @@ function onAppContextMenu(ev: MouseEvent): void {
               true
             )
         "
+        @toast="app.showToast"
       />
 
       <DashboardDrawer
@@ -346,6 +354,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         v-if="app.activeDrawer.value === 'ai-lookup'"
         :key="app.aiLookupLaunch.value.seq"
         :accent="app.state.value.settings.accent"
+        :ai-enabled="app.state.value.settings.ai?.enabled"
         :initial-text="app.aiLookupLaunch.value.initialText"
         :initial-tab="app.aiLookupLaunch.value.initialTab"
         :show-back="app.drawerStack.value.length > 0"

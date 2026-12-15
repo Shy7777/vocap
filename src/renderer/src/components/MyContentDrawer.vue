@@ -12,6 +12,7 @@ import {
   Library,
   PenTool,
   Play,
+  Search,
   Sparkles,
   Star,
   X
@@ -328,6 +329,24 @@ function pickSource(kind: 'today' | 'review' | 'learned'): void {
 
         <!-- Content List (§1) -->
         <Card class="divide-y divide-white/[0.06] overflow-hidden">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
+            data-act="mc-quick-lookup"
+            @click="emit('openAiLookup', 'lookup')"
+          >
+            <div class="flex items-center gap-2.5">
+              <Search class="h-4 w-4 text-emerald-400" />
+              <div>
+                <div class="text-[13px] font-medium text-foreground">快速查词 · 生词入本</div>
+                <div class="text-[11px] text-muted-foreground">
+                  免 AI 秒查 ECDICT / 有道，一键加入本地 FSRS 生词本
+                </div>
+              </div>
+            </div>
+            <ChevronRight class="h-4 w-4 text-muted-foreground" />
+          </button>
+
           <button
             type="button"
             class="flex w-full items-center justify-between px-3.5 py-3 text-left transition-colors hover:bg-white/[0.04] cursor-pointer"
