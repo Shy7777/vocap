@@ -51,8 +51,8 @@ export function stripThinkingTags(raw: string): string {
 
 export function tokenizeClickableWords(text: string): WordToken[] {
   const tokens: WordToken[] = []
-  // Skip IPA (/.../) and URLs, capture English words
-  const re = /(\/[^/\s]{1,36}\/|https?:\/\/\S+|[A-Za-z][A-Za-z'-]*)/g
+  // Skip IPA (/.../) and URLs, capture English words and affixes (e.g. "Sino-", "-ese")
+  const re = /(\/[^/\s]{1,36}\/|https?:\/\/\S+|(?<![A-Za-z])-[A-Za-z]{2,}|[A-Za-z][A-Za-z'-]*)/g
   let last = 0
   let m: RegExpExecArray | null
   while ((m = re.exec(text)) !== null) {
