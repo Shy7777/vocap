@@ -45,45 +45,45 @@
 :root,
 .dark {
   color-scheme: dark;
-  --background: #101116;
-  --foreground: #f4f4f6;
-  --card: rgba(15, 16, 21, 0.91);
-  --card-foreground: #f4f4f6;
-  --popover: #161820;
-  --popover-foreground: #f4f4f6;
-  --primary: #ff9f2e;
-  --primary-foreground: #14110e;
-  --secondary: rgba(255, 255, 255, 0.08);
-  --secondary-foreground: #ededf0;
-  --muted: rgba(255, 255, 255, 0.055);
-  --muted-foreground: rgba(255, 255, 255, 0.56);
-  --accent: rgba(255, 159, 46, 0.16);
-  --accent-foreground: #ffb457;
-  --destructive: #ef4444;
+  --background: #0e1015;
+  --foreground: #f5f5f7;
+  --card: rgba(24, 27, 36, 0.92);
+  --card-foreground: #f5f5f7;
+  --popover: #1a1d26;
+  --popover-foreground: #f5f5f7;
+  --primary: #ff9f0a;
+  --primary-foreground: #14110c;
+  --secondary: rgba(255, 255, 255, 0.09);
+  --secondary-foreground: #f2f2f7;
+  --muted: rgba(255, 255, 255, 0.06);
+  --muted-foreground: rgba(235, 235, 245, 0.68);
+  --accent: rgba(255, 159, 10, 0.16);
+  --accent-foreground: #ffb340;
+  --destructive: #ff453a;
   --destructive-foreground: #fafafa;
-  --border: rgba(255, 255, 255, 0.09);
-  --input: rgba(255, 255, 255, 0.1);
-  --ring: rgba(255, 159, 46, 0.45);
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.12);
+  --ring: rgba(255, 159, 10, 0.45);
   --contrast: #fff;
-  --line: rgb(255 255 255 / 8%);
-  --line-soft: rgb(255 255 255 / 6%);
-  --surface: rgb(255 255 255 / 4%);
-  --item-hover: rgb(255 255 255 / 4%);
-  --toolbar: rgb(0 0 0 / 15%);
-  --footer: rgb(0 0 0 / 20%);
-  --well: rgb(0 0 0 / 25%);
-  --sheet: #14161e;
-  --scrim: rgb(0 0 0 / 55%);
-  --progress-end: #ffbe5c;
-  --glow: 255, 159, 46;
-  --chart-learn: #f59e0b;
+  --line: rgb(255 255 255 / 10%);
+  --line-soft: rgb(255 255 255 / 7%);
+  --surface: rgb(255 255 255 / 5.5%);
+  --item-hover: rgb(255 255 255 / 5%);
+  --toolbar: rgb(0 0 0 / 16%);
+  --footer: rgb(0 0 0 / 22%);
+  --well: rgb(0 0 0 / 26%);
+  --sheet: #161822;
+  --scrim: rgb(0 0 0 / 56%);
+  --progress-end: #ffc266;
+  --glow: 255, 159, 10;
+  --chart-learn: #ff9f0a;
   --chart-review: #a78bfa;
-  --chart-label: rgb(255 255 255 / 45%);
-  --chart-value: rgb(255 255 255 / 78%);
-  --chart-axis: rgb(255 255 255 / 38%);
-  --chart-guide: rgb(255 255 255 / 4.5%);
-  --chart-guide-selected: rgb(255 255 255 / 11%);
-  --chart-trend: rgb(148 163 184 / 58%);
+  --chart-label: rgba(235, 235, 245, 0.62);
+  --chart-value: rgba(245, 245, 247, 0.9);
+  --chart-axis: rgba(235, 235, 245, 0.5);
+  --chart-guide: rgb(255 255 255 / 5.5%);
+  --chart-guide-selected: rgb(255 255 255 / 12%);
+  --chart-trend: rgb(148 163 184 / 64%);
   --radius: 0.75rem;
 }
 
@@ -115,9 +115,9 @@
 
 /* Pure alpha-transparent floating surfaces with live configurable opacity */
 .lexis-capsule-surface {
-  background: rgba(16, 17, 22, var(--lexis-capsule-alpha, 0.82));
-  border: 1px solid rgba(255, 255, 255, calc(var(--lexis-capsule-alpha, 0.82) * 0.14 + 0.04));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: rgba(14, 16, 21, var(--lexis-capsule-alpha, 0.82));
+  border: 1px solid rgba(255, 255, 255, calc(var(--lexis-capsule-alpha, 0.82) * 0.15 + 0.05));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 .lexis-capsule-surface[data-capsule-ink='light'],
@@ -156,15 +156,15 @@
 }
 
 .lexis-card-surface {
-  background: rgba(15, 16, 21, var(--lexis-card-alpha, 0.92));
-  border: 1px solid rgba(255, 255, 255, calc(var(--lexis-card-alpha, 0.92) * 0.12 + 0.04));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: rgba(14, 16, 21, var(--lexis-card-alpha, 0.92));
+  border: 1px solid rgba(255, 255, 255, calc(var(--lexis-card-alpha, 0.92) * 0.13 + 0.05));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 .lexis-drawer-surface {
-  background: rgba(16, 17, 23, var(--lexis-card-alpha, 0.92));
-  border: 1px solid rgba(255, 255, 255, calc(var(--lexis-card-alpha, 0.92) * 0.12 + 0.04));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: rgba(14, 16, 21, var(--lexis-card-alpha, 0.92));
+  border: 1px solid rgba(255, 255, 255, calc(var(--lexis-card-alpha, 0.92) * 0.13 + 0.05));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 /* Toast tones (dark default + crisp light override for all light skins) */

@@ -61,8 +61,8 @@ const emit = defineEmits<{ 'update:modelValue': [skin: Skin] }>()
   gap: 5px;
   height: 32px;
   border-radius: 16px;
-  background: #101116;
-  color: #f4f4f6;
+  background: #0e1015;
+  color: #f5f5f7;
   font-size: 11px;
   font-weight: 400;
 }
@@ -72,7 +72,7 @@ const emit = defineEmits<{ 'update:modelValue': [skin: Skin] }>()
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #ff9f2e;
+  background: #ff9f0a;
   flex-shrink: 0;
 }
 
@@ -82,13 +82,13 @@ const emit = defineEmits<{ 'update:modelValue': [skin: Skin] }>()
 
 [data-preview='light'] {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
-  color: #141720;
+  border: 1px solid #d1d1d6;
+  color: #1d1d1f;
   border-radius: 16px;
 }
 
 [data-preview='light']::before {
-  background: #d97706;
+  background: #5856d6;
 }
 
 [data-preview='dingtalk'] {

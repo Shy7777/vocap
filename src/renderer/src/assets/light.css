@@ -1,38 +1,38 @@
-/* Light Clear skin: preserves Vocap's classic rounded card/capsule layout with warm amber accents
-   and 1:1 live opacity scaling for both the floating capsule and expanded card surfaces. */
+/* Light Clear skin: Apple HIG light grouped surfaces (#F2F2F7 canvas + crisp white elevated cards)
+   paired with Apple System Indigo (#5856D6) accents and 1:1 live opacity scaling. */
 :root[data-skin='light'] {
   color-scheme: light;
-  --background: #f5f7fb;
-  --foreground: #141720;
-  --contrast: #0f172a;
-  --surface: rgb(15 23 42 / 4%);
-  --card: rgb(255 255 255 / calc(var(--lexis-card-alpha, 0.92) * 0.76 + 0.16));
+  --background: #f2f2f7;
+  --foreground: #1d1d1f;
+  --contrast: #1d1d1f;
+  --surface: rgb(255 255 255 / calc(var(--lexis-card-alpha, 0.92) * 0.85 + 0.15));
+  --card: var(--surface);
   --card-foreground: var(--foreground);
   --popover: #ffffff;
   --popover-foreground: var(--foreground);
-  --primary: #d97706;
+  --primary: #5856d6;
   --primary-foreground: #ffffff;
-  --secondary: rgb(15 23 42 / 6%);
-  --secondary-foreground: #1e293b;
-  --muted: rgb(15 23 42 / 4.5%);
-  --muted-foreground: rgb(15 23 42 / 60%);
-  --accent: rgb(217 119 6 / 14%);
-  --accent-foreground: #b45309;
+  --secondary: rgb(118 118 128 / 9%);
+  --secondary-foreground: #2c2c2e;
+  --muted: rgb(118 118 128 / 7%);
+  --muted-foreground: rgb(60 60 67 / 72%);
+  --accent: rgb(88 86 214 / 11%);
+  --accent-foreground: #4338ca;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
-  --line: rgb(15 23 42 / 10%);
-  --line-soft: rgb(15 23 42 / 7%);
+  --line: rgb(60 60 67 / 11%);
+  --line-soft: rgb(60 60 67 / 7%);
   --border: var(--line);
-  --input: rgb(15 23 42 / 13%);
-  --ring: rgb(217 119 6 / 42%);
-  --item-hover: rgb(15 23 42 / 5%);
-  --toolbar: rgb(15 23 42 / 3.5%);
-  --footer: rgb(15 23 42 / 4%);
-  --well: rgb(15 23 42 / 4.5%);
+  --input: rgb(60 60 67 / 16%);
+  --ring: rgb(88 86 214 / 38%);
+  --item-hover: rgb(60 60 67 / 5%);
+  --toolbar: rgb(255 255 255 / calc(var(--lexis-card-alpha, 0.92) * 0.65 + 0.12));
+  --footer: rgb(255 255 255 / calc(var(--lexis-card-alpha, 0.92) * 0.65 + 0.12));
+  --well: rgb(118 118 128 / 7%);
   --sheet: #ffffff;
   --scrim: rgb(15 23 42 / 32%);
-  --progress-end: #f59e0b;
-  --glow: 217, 119, 6;
+  --progress-end: #7c7af0;
+  --glow: 88, 86, 214;
 
   --color-emerald-200: #065f46;
   --color-emerald-300: #047857;
@@ -47,29 +47,55 @@
   --color-rose-300: #be123c;
   --color-rose-400: #e11d48;
   --color-red-400: #dc2626;
-  --color-violet-300: #6d28d9;
-  --color-violet-400: #7c3aed;
+  --color-violet-300: #5b21b6;
+  --color-violet-400: #6d28d9;
 
-  --chart-learn: #d97706;
-  --chart-review: #7c3aed;
-  --chart-label: rgb(15 23 42 / 55%);
-  --chart-value: #141720;
-  --chart-axis: rgb(15 23 42 / 50%);
-  --chart-guide: rgb(15 23 42 / 7%);
-  --chart-guide-selected: rgb(217 119 6 / 16%);
-  --chart-trend: #d97706;
+  --chart-learn: #5856d6;
+  --chart-review: #0ea5e9;
+  --chart-label: rgb(60 60 67 / 62%);
+  --chart-value: #1d1d1f;
+  --chart-axis: rgb(60 60 67 / 54%);
+  --chart-guide: rgb(60 60 67 / 8%);
+  --chart-guide-selected: rgb(88 86 214 / 14%);
+  --chart-trend: #5856d6;
 
   .lexis-capsule-surface {
     background: rgb(255 255 255 / var(--lexis-capsule-alpha, 0.82));
-    border-color: rgb(15 23 42 / calc(var(--lexis-capsule-alpha, 0.82) * 0.14 + 0.06));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--lexis-capsule-alpha, 0.82) * 0.85));
+    border-color: rgb(60 60 67 / calc(var(--lexis-capsule-alpha, 0.82) * 0.14 + 0.06));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--lexis-capsule-alpha, 0.82) * 0.88));
   }
 
   .lexis-card-surface,
   .lexis-drawer-surface {
-    background: rgb(248 250 252 / var(--lexis-card-alpha, 0.92));
-    border-color: rgb(15 23 42 / calc(var(--lexis-card-alpha, 0.92) * 0.14 + 0.05));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--lexis-card-alpha, 0.92) * 0.85));
+    background: rgb(242 242 247 / var(--lexis-card-alpha, 0.92));
+    border-color: rgb(60 60 67 / calc(var(--lexis-card-alpha, 0.92) * 0.14 + 0.05));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--lexis-card-alpha, 0.92) * 0.88));
+  }
+
+  .lexis-panel {
+    box-shadow: 0 1px 2px rgb(15 23 42 / calc(var(--lexis-card-alpha, 0.92) * 0.05));
+  }
+
+  /* Nested inset tiles and secondary buttons inside elevated white cards use Apple tertiary fill. */
+  .lexis-panel .bg-surface {
+    background-color: rgb(118 118 128 / 6.5%);
+  }
+
+  .lexis-panel :is(button, a, [role='button']).bg-surface:hover {
+    background-color: rgb(118 118 128 / 12%);
+  }
+
+  /* macOS-style segmented tab track + elevated white active pill. */
+  [role='tablist'] {
+    background: rgb(118 118 128 / 12%);
+  }
+
+  [role='tab'][data-state='active'] {
+    background: rgb(255 255 255 / calc(var(--lexis-card-alpha, 0.92) * 0.88 + 0.12));
+    color: #1d1d1f;
+    box-shadow:
+      0 1px 3px rgb(15 23 42 / 10%),
+      0 1px 1px rgb(15 23 42 / 4%);
   }
 
   :is(span, p, strong, button, div).text-primary {
@@ -81,24 +107,24 @@
   }
 
   [role='switch'][data-state='unchecked'] {
-    background: rgb(15 23 42 / 18%);
+    background: rgb(120 120 128 / 24%);
   }
 
   *::-webkit-scrollbar-thumb,
   .lexis-scroll::-webkit-scrollbar-thumb {
-    background: rgb(15 23 42 / 18%);
+    background: rgb(60 60 67 / 20%);
   }
 
   *::-webkit-scrollbar-thumb:hover,
   .lexis-scroll::-webkit-scrollbar-thumb:hover {
-    background: rgb(15 23 42 / 32%);
+    background: rgb(60 60 67 / 34%);
   }
 }
 
 :root[data-skin='light'][data-low-card-alpha='true'] {
   --foreground: #090c10;
   --muted-foreground: #1e293b;
-  --accent-foreground: #92400e;
-  --line: rgb(15 23 42 / 14%);
-  --line-soft: rgb(15 23 42 / 9%);
+  --accent-foreground: #3730a3;
+  --line: rgb(15 23 42 / 15%);
+  --line-soft: rgb(15 23 42 / 10%);
 }
