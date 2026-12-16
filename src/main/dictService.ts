@@ -135,8 +135,13 @@ const IRREGULAR_LEMMAS: Record<string, string> = {
 }
 
 export function cleanLookupQuery(rawWord: string): string {
-  return String(rawWord || '')
-    .trim()
+  const trimmed = String(rawWord || '').trim()
+  // Preserve single leading/trailing hyphen on affixes like "-ese" or "Sino-"
+  const edgeTrimmed = trimmed.replace(/^[^A-Za-z-]+|[^A-Za-z.-]+$/g, '')
+  if (/^(-[A-Za-z]{2,}|[A-Za-z]{2,}-)$/.test(edgeTrimmed)) {
+    return edgeTrimmed
+  }
+  return trimmed
     .replace(/^[^A-Za-z]+|[^A-Za-z.]+$/g, '')
     .replace(/\.+$/, (m) => (m.length === 1 ? '.' : ''))
     .trim()
@@ -146,7 +151,8 @@ export function buildLookupCandidates(rawWord: string): string[] {
   const cleaned = cleanLookupQuery(rawWord)
   if (!cleaned) return []
   const low = cleaned.toLowerCase()
-  const baseNoDot = low.replace(/\.$/, '')
+  const baseNoHyphen = low.replace(/^-|-$/g, '')
+  const baseNoDot = baseNoHyphen.replace(/\.$/, '')
   const out: string[] = []
   const push = (w: string): void => {
     const c = w.trim().toLowerCase()
@@ -154,7 +160,8 @@ export function buildLookupCandidates(rawWord: string): string[] {
   }
 
   push(low)
-  if (baseNoDot !== low) push(baseNoDot)
+  if (baseNoHyphen !== low) push(baseNoHyphen)
+  if (baseNoDot !== baseNoHyphen) push(baseNoDot)
   if (DOT_ABBREV_SET.has(baseNoDot)) {
     push(`${baseNoDot}.`)
   }
@@ -488,8 +495,16 @@ export class GeneralDictService {
     const q = cleanLookupQuery(rawWord)
     if (!q) return null
     const low = q.toLowerCase()
-    const baseNoDot = low.replace(/\.$/, '')
-    const tryQueries = DOT_ABBREV_SET.has(baseNoDot) ? [q, `${baseNoDot}.`, baseNoDot] : [q]
+    const baseNoHyphen = low.replace(/^-|-$/g, '')
+    const baseNoDot = baseNoHyphen.replace(/\.$/, '')
+    const tryQueries: string[] = [q]
+    if (baseNoHyphen !== low && !tryQueries.includes(baseNoHyphen)) {
+      tryQueries.push(baseNoHyphen)
+    }
+    if (DOT_ABBREV_SET.has(baseNoDot)) {
+      if (!tryQueries.includes(`${baseNoDot}.`)) tryQueries.push(`${baseNoDot}.`)
+      if (!tryQueries.includes(baseNoDot)) tryQueries.push(baseNoDot)
+    }
 
     // 1. Youdao jsonapi_s (returns UK/US phonetics + POS + full Chinese senses)
     for (const term of Array.from(new Set(tryQueries))) {

@@ -99,9 +99,9 @@ _An always-on-top transparent floating vocabulary capsule for macOS, Windows, an
 
 本项目为个人开源项目，未购买苹果/微软商业代码签名证书，首次打开时系统可能拦截：
 
-- **macOS**：将 `Vocap.app` 拖入「应用程序」后，打开「系统设置 → 隐私与安全性 → 仍要打开」，或在终端执行一次：
+- **macOS**：请先将 DMG 里的 `Vocap.app` **拖入「应用程序（Applications）」文件夹**（不要直接在 DMG 镜像内双击运行），然后打开「系统设置 → 隐私与安全性 → 仍要打开」，或在终端执行一次清除下载隔离属性：
   ```bash
-  xattr -dr com.apple.quarantine /Applications/Vocap.app
+  xattr -cr /Applications/Vocap.app
   ```
   如系统弹出访问钥匙串授权框（用于读写本机加密保存的登录凭据），选择「始终允许」即可。
 - **Windows**：SmartScreen 提示「Windows 已保护你的电脑」时，点「更多信息 → 仍要运行」。
