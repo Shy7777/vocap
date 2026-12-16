@@ -46,6 +46,7 @@ const props = defineProps<{
   skin: Skin
   word: WordItem | null
   detail: WordDetail | null
+  detailLoading?: boolean
   loggedIn: boolean
   dataSource: DataSourceMode
   book: BookMeta
@@ -430,6 +431,7 @@ const stackMarkHints = computed(() =>
       v-else-if="word"
       :word="word"
       :detail="detail"
+      :detail-loading="detailLoading"
       :mode="mode"
       :tab="tab"
       :revealed="revealed"

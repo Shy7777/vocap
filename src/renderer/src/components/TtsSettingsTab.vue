@@ -28,6 +28,7 @@ import { useAudio } from '@renderer/composables/useAudio'
 
 const props = defineProps<{
   config: TtsConfig
+  defaultAccent?: 'US' | 'UK'
 }>()
 
 const emit = defineEmits<{
@@ -191,7 +192,16 @@ const customBody = ref(props.config.customBody)
 
 const apiKeyInput = ref('')
 const keySavedMsg = ref('')
-const previewLang = ref<TtsLang>('US')
+const previewLang = ref<TtsLang>(props.defaultAccent || 'US')
+
+watch(
+  () => props.defaultAccent,
+  (acc) => {
+    if (acc && previewLang.value !== 'ZH') {
+      previewLang.value = acc
+    }
+  }
+)
 const previewing = ref(false)
 const previewResult = ref<{ tone: 'ok' | 'warn' | 'err'; msg: string } | null>(null)
 const clearingCache = ref(false)
@@ -757,6 +767,9 @@ async function clearTtsCache(): Promise<void> {
 
       <!-- Live Preview Bar -->
       <div class="space-y-2 border-t border-line-soft pt-2.5">
+        <div class="flex items-center justify-between text-[10.5px] text-muted-foreground">
+          <span>选择试听口音（仅用于下方试听；默认学习口音在「窗口外观」设置）</span>
+        </div>
         <div class="flex items-center gap-1.5">
           <div class="flex rounded-lg border border-contrast/10 bg-contrast/[0.03] p-0.5">
             <button
@@ -912,6 +925,19 @@ async function clearTtsCache(): Promise<void> {
         <Switch
           :model-value="!!config.overrideWordAudio"
           @update:model-value="(v) => emit('saveTts', { overrideWordAudio: !!v })"
+        />
+      </div>
+
+      <div class="flex items-center justify-between px-3 py-2.5">
+        <div class="pr-2">
+          <div class="text-xs font-medium text-foreground">例句优先使用当前 TTS 音色</div>
+          <div class="text-[10.5px] text-muted-foreground">
+            默认关闭以保留影视原声 / Tatoeba / Anki 真人录音；开启后例句统一按所选英美音色朗读
+          </div>
+        </div>
+        <Switch
+          :model-value="!!config.overrideExampleAudio"
+          @update:model-value="(v) => emit('saveTts', { overrideExampleAudio: !!v })"
         />
       </div>
 

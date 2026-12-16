@@ -21,6 +21,7 @@ import WordLookupPopover from './WordLookupPopover.vue'
 const props = defineProps<{
   word: WordItem
   detail: WordDetail | null
+  detailLoading?: boolean
   mode: StudyMode
   tab: DetailTab
   revealed: boolean
@@ -274,12 +275,14 @@ function hasValidStill(img?: string): boolean {
                 :class="
                   playingKey === `ex:${word.id}:${i}` ? 'bg-primary/25 ring-1 ring-primary/50' : ''
                 "
-                :title="x.u ? '播放影视原声' : '朗读例句'"
+                :title="x.u ? '播放原声例句' : '朗读例句'"
                 @click="
                   x.u
                     ? emit(
                         'playUrl',
-                        `https://hwstatic.beingfine.cn${x.u}`,
+                        /^(https?:\/\/|local-audio:\/\/)/i.test(x.u)
+                          ? x.u
+                          : `https://hwstatic.beingfine.cn${x.u}`,
                         `ex:${word.id}:${i}`,
                         x.e
                       )
@@ -335,6 +338,15 @@ function hasValidStill(img?: string): boolean {
           </Card>
         </template>
 
+        <div
+          v-else-if="detailLoading"
+          class="flex items-center justify-center gap-1.5 py-8 text-xs text-muted-foreground"
+        >
+          <span
+            class="h-3 w-3 animate-spin rounded-full border-2 border-primary/40 border-t-primary"
+          />
+          <span>正在加载双语例句…</span>
+        </div>
         <div v-else class="py-8 text-center text-xs text-muted-foreground">该词暂无例句</div>
       </div>
 

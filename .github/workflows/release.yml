@@ -49,6 +49,8 @@ jobs:
             artifact_glob: |
               dist/*.dmg
               dist/*.zip
+              dist/*.blockmap
+              dist/latest-mac.yml
           - label: Windows x64
             os: windows-latest
             platform: win
@@ -56,6 +58,8 @@ jobs:
             artifact_glob: |
               dist/*-setup.exe
               dist/*.zip
+              dist/*.blockmap
+              dist/latest.yml
           - label: Linux x64
             os: ubuntu-latest
             platform: linux
@@ -63,6 +67,7 @@ jobs:
             artifact_glob: |
               dist/*.AppImage
               dist/*.deb
+              dist/latest-linux.yml
 
     steps:
       - name: Checkout

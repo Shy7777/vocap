@@ -217,10 +217,9 @@ function speakTtsPromise(
 }
 
 async function resolveWordBase64(word: WordItem, accent: AccentType): Promise<string | null> {
-  if (currentDataSource === 'local') return null
   const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
   if (word.id > 0) {
-    const cacheKey = `${word.id}:${kind}`
+    const cacheKey = `${currentDataSource}:${word.id}:${kind}`
     if (!base64Cache.has(cacheKey)) {
       const b64 = await window.api.getAudio(word.id, kind)
       base64Cache.set(cacheKey, b64)
@@ -228,6 +227,7 @@ async function resolveWordBase64(word: WordItem, accent: AccentType): Promise<st
     const local = base64Cache.get(cacheKey)
     if (local) return local
   }
+  if (currentDataSource === 'local') return null
   return fetchCachedRemote(officialSpeechUrl(word.w, kind))
 }
 
@@ -265,10 +265,7 @@ export function useAudio() {
     const playId = `word:${word.id}:${kind}`
     stopCurrent()
     const myGen = genCounter
-    if (
-      currentTtsConfig?.enabled &&
-      (currentTtsConfig.overrideWordAudio || currentDataSource === 'local')
-    ) {
+    if (currentTtsConfig?.enabled && currentTtsConfig.overrideWordAudio) {
       const ok = await tryCustomTts(word.w, kind, 1, playId, false)
       if (ok || genCounter !== myGen) return
     }
@@ -278,7 +275,10 @@ export function useAudio() {
       await playDataAudio(b64, 1, playId, false)
       return
     }
-    if (currentTtsConfig?.enabled && currentTtsConfig.useForPhrases) {
+    if (
+      currentTtsConfig?.enabled &&
+      (currentDataSource === 'local' || currentTtsConfig.useForPhrases)
+    ) {
       const ok = await tryCustomTts(word.w, kind, 1, playId, false)
       if (ok || genCounter !== myGen) return
     }
@@ -294,10 +294,7 @@ export function useAudio() {
   ): Promise<boolean> {
     const kind: AccentType = accent === 'UK' ? 'UK' : 'US'
     const myGen = genCounter
-    if (
-      currentTtsConfig?.enabled &&
-      (currentTtsConfig.overrideWordAudio || currentDataSource === 'local')
-    ) {
+    if (currentTtsConfig?.enabled && currentTtsConfig.overrideWordAudio) {
       const ok = await tryCustomTts(word.w, kind, rate, key, true)
       if (ok || genCounter !== myGen) return ok
     }
@@ -306,7 +303,10 @@ export function useAudio() {
     if (b64) {
       return playDataAudio(b64, rate, key, true)
     }
-    if (currentTtsConfig?.enabled && currentTtsConfig.useForPhrases) {
+    if (
+      currentTtsConfig?.enabled &&
+      (currentDataSource === 'local' || currentTtsConfig.useForPhrases)
+    ) {
       const ok = await tryCustomTts(word.w, kind, rate, key, true)
       if (ok || genCounter !== myGen) return ok
     }
@@ -368,7 +368,16 @@ export function useAudio() {
     return playAlphabetEnded(`${variant}_${ch}`, accent, key)
   }
 
-  async function playUrlEnded(url: string, rate: number, key: string): Promise<boolean> {
+  async function playUrlEnded(
+    url: string,
+    rate: number,
+    key: string,
+    fallbackText?: string,
+    fallbackAccent: AccentType = 'US'
+  ): Promise<boolean> {
+    if (currentTtsConfig?.enabled && currentTtsConfig.overrideExampleAudio && fallbackText) {
+      return speakSentenceEnded(fallbackText, fallbackAccent, rate, key)
+    }
     if (!url) return false
     const b64 = await fetchCachedRemote(url)
     if (!b64) return false
@@ -429,6 +438,10 @@ export function useAudio() {
     stopCurrent()
     const myGen = genCounter
     playingKey.value = key
+    if (currentTtsConfig?.enabled && currentTtsConfig.overrideExampleAudio && fallbackText) {
+      const ok = await tryCustomTts(fallbackText, fallbackAccent, rate, key, false)
+      if (ok || genCounter !== myGen) return
+    }
     const b64 = await fetchCachedRemote(url)
     if (genCounter !== myGen) return
     if (b64) {

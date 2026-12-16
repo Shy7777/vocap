@@ -48,7 +48,14 @@ import { VocapTtsService } from './ttsService'
 import { registerTtsIpc } from './ttsIpc'
 import { buildOverviewExport } from './overview-export'
 import { GeneralDictService } from './dictService'
-import { checkGitHubUpdate } from './updateService'
+import {
+  checkGitHubUpdate,
+  downloadAppUpdate,
+  getUpdateStatus,
+  initUpdateService,
+  installAppUpdate,
+  skipAppUpdate
+} from './updateService'
 import { exportWorksheetPdf } from './pdfExport'
 
 // Keep userData path consistent ('vocap') across platforms while displaying 'Vocap' in OS menus, Dock, and Force Quit
@@ -457,12 +464,43 @@ function animateTo(expandedTarget: boolean): void {
   tick()
 }
 
+function shouldHideCapsuleInMenuBar(): boolean {
+  return (
+    process.platform === 'darwin' &&
+    Boolean(store.settings.macMenuBarMode && store.settings.macMenuBarMode !== 'off') &&
+    store.settings.hideCapsuleInMenuBar === true
+  )
+}
+
+function syncMenuBarWindowVisibility(): void {
+  if (!win || win.isDestroyed() || hideByBoss) return
+  if (collapsed && shouldHideCapsuleInMenuBar()) {
+    if (win.isVisible()) win.hide()
+  } else if (!win.isVisible()) {
+    win.showInactive()
+    keepTopmost()
+  }
+}
+
 function setCollapsed(nextCollapsed: boolean): void {
   if (collapsed === nextCollapsed) return
   collapsed = nextCollapsed
-  animateTo(!nextCollapsed)
   if (!nextCollapsed && win && !win.isDestroyed()) {
+    if (!win.isVisible() && !hideByBoss) {
+      win.show()
+      keepTopmost()
+    }
+    animateTo(true)
     win.focus()
+  } else {
+    animateTo(false)
+    if (shouldHideCapsuleInMenuBar() && win && !win.isDestroyed()) {
+      setTimeout(() => {
+        if (collapsed && shouldHideCapsuleInMenuBar() && win && !win.isDestroyed()) {
+          win.hide()
+        }
+      }, 160)
+    }
   }
   send('collapsed', nextCollapsed)
   updateTrayMenu()
@@ -587,6 +625,14 @@ function applySideEffects(syncLoginItem = false): void {
   if (collapsed) {
     setIgnoreMouse(!!store.settings.passThrough)
   }
+  if (
+    process.platform === 'darwin' &&
+    tray &&
+    (!store.settings.macMenuBarMode || store.settings.macMenuBarMode === 'off')
+  ) {
+    tray.setTitle('')
+  }
+  syncMenuBarWindowVisibility()
   syncDockVisibility()
   updateTrayMenu()
 }
@@ -1576,6 +1622,38 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
         click: () => send('patch-settings', { capsuleTextColor: id })
       }))
     },
+    ...(isMac
+      ? [
+          {
+            label: '顶部菜单栏显示单词',
+            submenu: [
+              ...(
+                [
+                  { id: 'off', label: '关闭' },
+                  { id: 'word', label: '仅英文单词' },
+                  { id: 'word-meaning', label: '单词 + 中文释义' }
+                ] as const
+              ).map(({ id, label }) => ({
+                label,
+                type: 'radio' as const,
+                checked: (store.settings.macMenuBarMode ?? 'off') === id,
+                click: () => send('patch-settings', { macMenuBarMode: id })
+              })),
+              { type: 'separator' as const },
+              {
+                label: '菜单栏模式下隐藏桌面胶囊',
+                type: 'checkbox' as const,
+                enabled: (store.settings.macMenuBarMode ?? 'off') !== 'off',
+                checked: store.settings.hideCapsuleInMenuBar === true,
+                click: () =>
+                  send('patch-settings', {
+                    hideCapsuleInMenuBar: !store.settings.hideCapsuleInMenuBar
+                  })
+              }
+            ]
+          }
+        ]
+      : []),
     {
       label: '重置到右下角',
       accelerator: isMac ? 'Command+Shift+L' : 'Control+Shift+L',
@@ -1626,11 +1704,16 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
     ...(latestUpdateInfo?.hasUpdate
       ? [
           {
-            label: `发现新版本 v${latestUpdateInfo.latestVersion} — 前往下载`,
+            label: latestUpdateInfo.downloaded
+              ? `新版本 v${latestUpdateInfo.latestVersion} 已就绪 — 点击安装重启`
+              : `发现新版本 v${latestUpdateInfo.latestVersion} — 查看更新`,
             click: () => {
-              if (latestUpdateInfo?.releaseUrl) {
-                void shell.openExternal(latestUpdateInfo.releaseUrl)
+              if (latestUpdateInfo?.downloaded) {
+                void installAppUpdate()
+                return
               }
+              showAndFocusApp(true)
+              send('open-settings', undefined)
             }
           }
         ]
@@ -1772,7 +1855,9 @@ function registerCdnHeaderStrip(): void {
 function registerIpc(): void {
   ipcMain.handle('get-state', () => buildState())
   ipcMain.handle('get-detail', (_e, id: number) =>
-    isLocalMode() ? localProvider.getDetail(id) : assets.getDetail(id)
+    isLocalMode()
+      ? localProvider.getDetail(id, store.settings.onlineDictFallback !== false)
+      : assets.getDetail(id)
   )
   ipcMain.handle('lookup-word', async (_e, word: string) => {
     if (isLocalMode()) {
@@ -1821,20 +1906,31 @@ function registerIpc(): void {
     isLocalMode() ? localProvider.getAlphabetBase64() : assets.getAlphabetBase64()
   )
   ipcMain.on('prefetch-words', (_e, ids: number[]) => {
-    if (isLocalMode()) return
-    if (Array.isArray(ids) && ids.length) {
-      assets.enqueuePrefetch(ids.slice(0, 40))
+    if (!Array.isArray(ids) || !ids.length) return
+    if (isLocalMode()) {
+      localProvider.prefetchWords(ids.slice(0, 6), store.settings.onlineDictFallback !== false)
+      return
     }
+    assets.enqueuePrefetch(ids.slice(0, 40))
   })
   ipcMain.handle('fetch-remote-audio', async (_e, url: string) => {
-    if (typeof url !== 'string' || !url.startsWith('https://hwstatic.beingfine.cn/')) {
+    if (typeof url !== 'string') return null
+    if (url.startsWith('local-audio://')) {
+      return localProvider.readLocalAudioBase64(url)
+    }
+    const isOfficial = url.startsWith('https://hwstatic.beingfine.cn/')
+    const isTatoeba = url.startsWith('https://tatoeba.org/audio/download/')
+    if (!isOfficial && !isTatoeba) {
       return null
     }
     const cached = remoteAudioCache.get(url)
     if (cached) return cached
     try {
       const res = await fetch(url, {
-        headers: { 'User-Agent': 'okhttp/4.12.0 bbdc/5.11.10' }
+        headers: {
+          'User-Agent': isTatoeba ? 'Vocap/1.4' : 'okhttp/4.12.0 bbdc/5.11.10'
+        },
+        signal: AbortSignal.timeout(8_000)
       })
       if (!res.ok) return null
       const buf = Buffer.from(await res.arrayBuffer())
@@ -2754,6 +2850,27 @@ function registerIpc(): void {
     }
     return info
   })
+  ipcMain.handle('app-get-update-status', () => getUpdateStatus())
+  ipcMain.handle('app-download-update', () => downloadAppUpdate())
+  ipcMain.handle('app-install-update', () => installAppUpdate())
+  ipcMain.handle('app-skip-update', (_e, version: string) => {
+    const info = skipAppUpdate(version)
+    latestUpdateInfo = info
+    updateTrayMenu()
+    return info
+  })
+  ipcMain.on('set-menubar-title', (_e, rawTitle: string) => {
+    if (process.platform !== 'darwin' || !tray) return
+    const clean = String(rawTitle || '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 42)
+    try {
+      tray.setTitle(clean ? ` ${clean}` : '', { fontType: 'monospacedDigit' })
+    } catch {
+      tray.setTitle(clean ? ` ${clean}` : '')
+    }
+  })
 
   ipcMain.handle(
     'export-dictation-pdf',
@@ -2932,6 +3049,22 @@ app.whenReady().then(() => {
 
   globalShortcut.register('CommandOrControl+Shift+L', () => {
     resetWindowPosition()
+  })
+
+  initUpdateService({
+    onStatus: (info) => {
+      latestUpdateInfo = info
+      send('update-status', info)
+      updateTrayMenu()
+    },
+    setQuitting: (q) => {
+      isQuitting = q
+    },
+    getSkippedVersion: () => store.settings.skippedUpdateVersion || '',
+    setSkippedVersion: (v) => {
+      store.settings.skippedUpdateVersion = v
+      store.saveSettings()
+    }
   })
 
   // Silent non-intrusive update check (6s after startup, cached for 12h)

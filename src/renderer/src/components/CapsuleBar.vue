@@ -19,6 +19,9 @@ const props = defineProps<{
   showPhonetic?: boolean
   showMeaning?: boolean
   showProgress?: boolean
+  walkmanLyricsBar?: boolean
+  dueReviewCount?: number
+  reviewPulseActive?: boolean
   opacity?: number
   textColor?: CapsuleTextMode
   walkman?: WalkmanController
@@ -80,17 +83,37 @@ const wmModeShort = computed(() => {
   return WALKMAN_MODE_META[m].short
 })
 
+const showReviewPulse = computed(
+  () => !isWalkman.value && !!props.reviewPulseActive && (props.dueReviewCount || 0) > 0
+)
+
+const wmLyricsEnabled = computed(() => props.walkmanLyricsBar !== false)
+
 const wmSubtitleKind = computed<'blind' | 'spell' | 'example-en' | 'example-zh' | 'word'>(() => {
   if (!isWalkman.value) return 'word'
   if (wmBlind.value) return 'blind'
+  if (!wmLyricsEnabled.value) return 'word'
   if (wmStage.value === 'spell') return 'spell'
   if ((wmStage.value === 'example' || wmStage.value === 'example-slow') && wmExample.value?.e) {
     return 'example-en'
   }
-  if (wmStage.value === 'example-zh' && wmExample.value?.c) {
+  if (wmStage.value === 'example-zh' && (wmExample.value?.c || wmExample.value?.e)) {
     return 'example-zh'
   }
   return 'word'
+})
+
+const wmExampleParts = computed<Array<{ text: string; hit: boolean }>>(() => {
+  const en = wmExample.value?.e || ''
+  const target = displayWord.value?.w?.trim() || ''
+  if (!en) return []
+  if (!target) return [{ text: en, hit: false }]
+  const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp(`(\\b${escaped}(?:s|es|ed|ing|d)?\\b)`, 'gi')
+  const chunks = en.split(re)
+  return chunks
+    .filter((c) => c.length > 0)
+    .map((c) => ({ text: c, hit: new RegExp(`^${escaped}(?:s|es|ed|ing|d)?$`, 'i').test(c) }))
 })
 
 let delayedSyncTimer: ReturnType<typeof setTimeout> | null = null
@@ -123,6 +146,10 @@ watch(
     () => props.totalCount,
     () => wmSubtitleKind.value,
     () => wmExample.value?.e,
+    () => wmExample.value?.c,
+    () => wmLyricsEnabled.value,
+    () => showReviewPulse.value,
+    () => props.dueReviewCount,
     () => wmIndex.value,
     () => wmTotal.value,
     () => wmModeShort.value
@@ -270,13 +297,10 @@ onUnmounted(() => {
           {{ wmChars.join(' ') }}
         </span>
       </template>
-      <template v-else-if="wmSubtitleKind === 'example-en'">
+      <template v-else-if="wmSubtitleKind === 'example-en' || wmSubtitleKind === 'example-zh'">
         <span class="h-3.5 w-3.5 shrink-0" />
         <span class="text-[12.5px]">{{ wmExample?.e }}</span>
-      </template>
-      <template v-else-if="wmSubtitleKind === 'example-zh'">
-        <span class="h-3.5 w-3.5 shrink-0" />
-        <span class="text-[12.5px]">{{ wmExample?.c }}</span>
+        <span v-if="wmExample?.c" class="text-[11.5px]">· {{ wmExample?.c }}</span>
       </template>
       <template v-else-if="displayWord">
         <span class="text-[15px] font-semibold tracking-tight">{{ displayWord.w }}</span>
@@ -311,10 +335,19 @@ onUnmounted(() => {
               : 'Vocap · 点击登录或导入词库'
         }}
       </span>
-      <div v-if="totalCount > 0 && (fav || showProgressCol)" class="flex items-center gap-1.5">
+      <div
+        v-if="(totalCount > 0 && (fav || showProgressCol)) || showReviewPulse"
+        class="flex items-center gap-1.5"
+      >
+        <span
+          v-if="showReviewPulse"
+          class="rounded-full px-2 py-0.5 text-[10.5px] font-medium tabular-nums"
+        >
+          待复习 {{ dueReviewCount }}
+        </span>
         <Star v-if="fav" class="h-3.5 w-3.5" />
         <span
-          v-if="showProgressCol"
+          v-if="totalCount > 0 && showProgressCol"
           class="rounded-full px-2 py-0.5 font-mono text-[10.5px] tabular-nums"
         >
           {{ learnedCount }}/{{ totalCount }}
@@ -391,20 +424,36 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <!-- Live Movie Example Subtitle (English) -->
-      <template v-else-if="wmSubtitleKind === 'example-en'">
+      <!-- Live Bilingual Desktop Lyrics Bar (English + Chinese) -->
+      <template v-else-if="wmSubtitleKind === 'example-en' || wmSubtitleKind === 'example-zh'">
         <Film class="h-3.5 w-3.5 shrink-0 text-primary" />
-        <span class="min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground/95">
-          {{ wmExample?.e }}
-        </span>
-      </template>
-
-      <!-- Live Movie Example Translation (Chinese) -->
-      <template v-else-if="wmSubtitleKind === 'example-zh'">
-        <Film class="h-3.5 w-3.5 shrink-0 text-primary" />
-        <span class="min-w-0 flex-1 truncate text-[12.5px] text-primary/90">
-          {{ wmExample?.c }}
-        </span>
+        <div class="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
+          <span
+            v-if="wmExample?.e"
+            class="truncate text-[12.5px] transition-colors"
+            :class="
+              wmSubtitleKind === 'example-en'
+                ? 'font-medium text-foreground'
+                : 'text-muted-foreground'
+            "
+          >
+            <template v-for="(part, idx) in wmExampleParts" :key="idx">
+              <strong v-if="part.hit" class="font-semibold text-primary">{{ part.text }}</strong>
+              <template v-else>{{ part.text }}</template>
+            </template>
+          </span>
+          <span
+            v-if="wmExample?.c"
+            class="truncate text-[11.5px] transition-colors shrink-0 max-w-[44%]"
+            :class="
+              wmSubtitleKind === 'example-zh'
+                ? 'font-medium text-primary'
+                : 'text-muted-foreground/85'
+            "
+          >
+            · {{ wmExample.c }}
+          </span>
+        </div>
       </template>
 
       <!-- Default Word + Phonetic + Meaning -->
@@ -468,10 +517,23 @@ onUnmounted(() => {
 
     <!-- Normal Study Capsule Mode -->
     <template v-else>
-      <span
-        class="h-2 w-2 rounded-full shrink-0 transition-all"
-        :class="paused ? 'bg-contrast/30' : 'bg-primary shadow-[0_0_10px_rgba(var(--glow),0.85)]'"
-      />
+      <span class="relative flex h-2 w-2 shrink-0 items-center justify-center">
+        <span
+          v-if="showReviewPulse"
+          class="absolute inline-flex h-3.5 w-3.5 animate-ping rounded-full bg-primary/70"
+          style="animation-duration: 2.2s"
+        />
+        <span
+          class="relative h-2 w-2 rounded-full transition-all"
+          :class="
+            paused
+              ? 'bg-contrast/30'
+              : showReviewPulse
+                ? 'bg-primary shadow-[0_0_12px_rgba(var(--glow),0.95)]'
+                : 'bg-primary shadow-[0_0_10px_rgba(var(--glow),0.85)]'
+          "
+        />
+      </span>
 
       <template v-if="displayWord">
         <span class="text-[15px] font-semibold tracking-tight text-foreground shrink-0">
@@ -501,12 +563,19 @@ onUnmounted(() => {
       </span>
 
       <div
-        v-if="totalCount > 0 && (fav || showProgressCol)"
+        v-if="(totalCount > 0 && (fav || showProgressCol)) || showReviewPulse"
         class="ml-auto flex items-center gap-1.5 shrink-0"
       >
+        <span
+          v-if="showReviewPulse"
+          data-capsule-pill
+          class="rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[10.5px] font-medium tabular-nums text-primary"
+        >
+          待复习 {{ dueReviewCount }}
+        </span>
         <Star v-if="fav" class="h-3.5 w-3.5 fill-primary text-primary shrink-0" />
         <span
-          v-if="showProgressCol"
+          v-if="totalCount > 0 && showProgressCol"
           data-capsule-pill
           class="rounded-full bg-contrast/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-contrast/65"
         >

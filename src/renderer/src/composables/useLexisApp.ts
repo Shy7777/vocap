@@ -179,6 +179,12 @@ export function useLexisApp() {
     return detailMap[w.id] ?? null
   })
 
+  const currentDetailLoading = computed<boolean>(() => {
+    const w = currentWord.value
+    if (!w) return false
+    return !!detailLoading[w.id]
+  })
+
   const availableDetailTabs = computed<DetailTab[]>(() => {
     const w = currentWord.value
     const list: DetailTab[] = ['senses', 'ex', 'phr']
@@ -1472,6 +1478,7 @@ export function useLexisApp() {
     dailyCompleted,
     currentWord,
     currentDetail,
+    currentDetailLoading,
     totalWordsCount,
     totalLearnedCount,
     favCount,
