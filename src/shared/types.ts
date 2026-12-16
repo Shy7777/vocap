@@ -479,6 +479,9 @@ export interface Settings {
   spellHintMode: SpellHintMode
   spellSound: boolean
   capsuleWordOnly: boolean
+  capsuleShowPhonetic?: boolean
+  capsuleShowMeaning?: boolean
+  capsuleShowProgress?: boolean
   walkmanGlobalHotkeys: boolean
   checkUpdates: boolean
   localSync: LocalSyncConfig
@@ -955,6 +958,7 @@ export interface LexisApi {
   onWalkmanCmd: (fn: (cmd: 'toggle' | 'next' | 'prev') => void) => () => void
   onOpenSettings: (fn: () => void) => () => void
   onSelectSkin: (fn: (skin: Skin) => void) => () => void
+  onPatchSettings: (fn: (partial: Partial<Settings>) => void) => () => void
   onAiStream: (fn: (ev: AiStreamEvent) => void) => () => void
   onOpenAiLookup: (fn: (text: string) => void) => () => void
   onDictProgress: (fn: (ev: EcdictProgressEvent) => void) => () => void

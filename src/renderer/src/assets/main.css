@@ -120,27 +120,39 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-.lexis-capsule-surface[data-capsule-ink='light'] {
+.lexis-capsule-surface[data-capsule-ink='light'],
+.lexis-capsule-surface[data-low-alpha='true']:not([data-capsule-ink]) {
   --foreground: #ffffff;
-  --muted-foreground: rgb(255 255 255 / 86%);
+  --muted-foreground: rgb(255 255 255 / 92%);
   --contrast: #ffffff;
   text-shadow:
-    0 1px 2.5px rgb(0 0 0 / 58%),
-    0 0 1px rgb(0 0 0 / 42%);
+    0 1px 3px rgb(0 0 0 / 74%),
+    0 0 1.5px rgb(0 0 0 / 55%);
+}
+
+.lexis-capsule-surface[data-capsule-ink='light'] [data-capsule-pill],
+.lexis-capsule-surface[data-low-alpha='true']:not([data-capsule-ink]) [data-capsule-pill] {
+  background: rgb(0 0 0 / 26%);
+  color: rgb(255 255 255 / 94%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%);
 }
 
 .lexis-capsule-surface[data-capsule-ink='dark'] {
-  --foreground: #111827;
-  --muted-foreground: rgb(15 23 42 / 78%);
+  --foreground: #0b1120;
+  --muted-foreground: rgb(15 23 42 / 86%);
   --contrast: #0f172a;
 }
 
 .lexis-capsule-surface[data-capsule-ink='dark'][data-low-alpha='true'] {
-  text-shadow: 0 0 6px rgb(255 255 255 / 92%);
+  text-shadow:
+    0 0 5px rgb(255 255 255 / 96%),
+    0 1px 1px rgb(255 255 255 / 85%);
 }
 
-.lexis-capsule-surface[data-low-alpha='true']:not([data-capsule-ink]) {
-  text-shadow: 0 1px 2px rgb(0 0 0 / 50%);
+.lexis-capsule-surface[data-capsule-ink='dark'][data-low-alpha='true'] [data-capsule-pill] {
+  background: rgb(255 255 255 / 50%);
+  color: rgb(15 23 42 / 88%);
+  box-shadow: inset 0 0 0 1px rgb(15 23 42 / 14%);
 }
 
 .lexis-card-surface {

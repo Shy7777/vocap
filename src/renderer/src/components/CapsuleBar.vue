@@ -16,10 +16,22 @@ const props = defineProps<{
   fav: boolean
   paused: boolean
   wordOnly?: boolean
+  showPhonetic?: boolean
+  showMeaning?: boolean
+  showProgress?: boolean
   opacity?: number
   textColor?: CapsuleTextMode
   walkman?: WalkmanController
 }>()
+
+const showPhoneticCol = computed(() =>
+  typeof props.showPhonetic === 'boolean' ? props.showPhonetic : !props.wordOnly
+)
+const showMeaningCol = computed(() =>
+  typeof props.showMeaning === 'boolean' ? props.showMeaning : !props.wordOnly
+)
+const showProgressCol = computed(() => props.showProgress !== false)
+const isStealthMode = computed(() => !showPhoneticCol.value && !showMeaningCol.value)
 
 const isLowAlpha = computed(() => (props.opacity ?? 0.82) < 0.55)
 
@@ -104,7 +116,9 @@ watch(
     () => phonetic.value,
     () => props.accent,
     () => props.fav,
-    () => props.wordOnly,
+    () => showPhoneticCol.value,
+    () => showMeaningCol.value,
+    () => showProgressCol.value,
     () => props.learnedCount,
     () => props.totalCount,
     () => wmSubtitleKind.value,
@@ -283,8 +297,10 @@ onUnmounted(() => {
       <span class="h-2 w-2 rounded-full shrink-0" />
       <template v-if="displayWord">
         <span class="text-[15px] font-semibold tracking-tight">{{ displayWord.w }}</span>
-        <span v-if="!wordOnly && phonetic" class="font-mono text-[11.5px]">/{{ phonetic }}/</span>
-        <span v-if="!wordOnly" class="text-[12.5px]">{{ shortMeaning }}</span>
+        <span v-if="showPhoneticCol && phonetic" class="font-mono text-[11.5px]"
+          >/{{ phonetic }}/</span
+        >
+        <span v-if="showMeaningCol && shortMeaning" class="text-[12.5px]">{{ shortMeaning }}</span>
       </template>
       <span v-else class="text-xs">
         {{
@@ -295,9 +311,12 @@ onUnmounted(() => {
               : 'Vocap · 点击登录或导入词库'
         }}
       </span>
-      <div v-if="totalCount > 0" class="flex items-center gap-1.5">
+      <div v-if="totalCount > 0 && (fav || showProgressCol)" class="flex items-center gap-1.5">
         <Star v-if="fav" class="h-3.5 w-3.5" />
-        <span class="rounded-full px-2 py-0.5 font-mono text-[10.5px] tabular-nums">
+        <span
+          v-if="showProgressCol"
+          class="rounded-full px-2 py-0.5 font-mono text-[10.5px] tabular-nums"
+        >
           {{ learnedCount }}/{{ totalCount }}
         </span>
       </div>
@@ -314,7 +333,7 @@ onUnmounted(() => {
         ? '点击展开随身听 · 右键菜单 · 按住拖动位置'
         : '点击展开学习卡 · 右键菜单 · 按住拖动位置'
     "
-    :data-capsule-mode="isWalkman ? 'walkman' : wordOnly ? 'stealth' : 'study'"
+    :data-capsule-mode="isWalkman ? 'walkman' : isStealthMode ? 'stealth' : 'study'"
     :data-capsule-ink="resolvedInk"
     :data-low-alpha="isLowAlpha ? 'true' : undefined"
     @mouseenter="emit('hoverChange', true)"
@@ -439,6 +458,7 @@ onUnmounted(() => {
           <SkipForward class="h-3 w-3" />
         </button>
         <span
+          data-capsule-pill
           class="rounded-full bg-contrast/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-contrast/65"
         >
           {{ wmIndex + 1 }}/{{ wmTotal }}
@@ -458,12 +478,15 @@ onUnmounted(() => {
           {{ displayWord.w }}
         </span>
         <span
-          v-if="!wordOnly && phonetic"
+          v-if="showPhoneticCol && phonetic"
           class="font-mono text-[11.5px] text-muted-foreground shrink-0"
         >
           /{{ phonetic }}/
         </span>
-        <span v-if="!wordOnly" class="min-w-0 flex-1 truncate text-[12.5px] text-contrast/78">
+        <span
+          v-if="showMeaningCol && shortMeaning"
+          class="min-w-0 flex-1 truncate text-[12.5px] text-contrast/82"
+        >
           {{ shortMeaning }}
         </span>
       </template>
@@ -477,10 +500,15 @@ onUnmounted(() => {
         }}
       </span>
 
-      <div v-if="totalCount > 0" class="flex items-center gap-1.5 shrink-0">
+      <div
+        v-if="totalCount > 0 && (fav || showProgressCol)"
+        class="ml-auto flex items-center gap-1.5 shrink-0"
+      >
         <Star v-if="fav" class="h-3.5 w-3.5 fill-primary text-primary shrink-0" />
         <span
-          class="rounded-full bg-contrast/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-contrast/60"
+          v-if="showProgressCol"
+          data-capsule-pill
+          class="rounded-full bg-contrast/[0.08] px-2 py-0.5 font-mono text-[10.5px] tabular-nums text-contrast/65"
         >
           {{ learnedCount }}/{{ totalCount }}
         </span>

@@ -105,7 +105,7 @@ export const DEFAULT_LOCAL_SYNC: Settings['localSync'] = {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  settingsVersion: 14,
+  settingsVersion: 15,
   skin: 'default',
   dataSource: 'cloud',
   fsrsRetention: 0.9,
@@ -114,6 +114,9 @@ export const DEFAULT_SETTINGS: Settings = {
   spellHintMode: 'first',
   spellSound: true,
   capsuleWordOnly: false,
+  capsuleShowPhonetic: true,
+  capsuleShowMeaning: true,
+  capsuleShowProgress: true,
   walkmanGlobalHotkeys: false,
   checkUpdates: true,
   localSync: { ...DEFAULT_LOCAL_SYNC },
@@ -358,8 +361,21 @@ export class VocapStore {
       this.settings.skin = resolvedSkin
       migrated = true
     }
+    if (ver < 15) {
+      const legacyWordOnly = this.settings.capsuleWordOnly === true
+      if (typeof rawSettings.capsuleShowPhonetic !== 'boolean') {
+        this.settings.capsuleShowPhonetic = !legacyWordOnly
+      }
+      if (typeof rawSettings.capsuleShowMeaning !== 'boolean') {
+        this.settings.capsuleShowMeaning = !legacyWordOnly
+      }
+      if (typeof rawSettings.capsuleShowProgress !== 'boolean') {
+        this.settings.capsuleShowProgress = true
+      }
+      migrated = true
+    }
     if (migrated) {
-      this.settings.settingsVersion = 14
+      this.settings.settingsVersion = 15
       this.saveSettings()
     }
 
