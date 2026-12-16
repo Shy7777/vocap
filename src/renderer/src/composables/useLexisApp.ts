@@ -4,6 +4,7 @@ import type {
   DataSourceMode,
   DetailTab,
   FsrsPreviewMap,
+  LearnedRecord,
   QueueScope,
   RemoteWordBook,
   Settings,
@@ -86,6 +87,18 @@ export interface WordbookLaunchOpts {
   initialDateFilter?: string | null
 }
 
+function reviewSortTime(rec: LearnedRecord | undefined): number {
+  if (rec?.fsrs?.dueAt) return rec.fsrs.dueAt
+  if (rec?.rd && /^\d{8}$/.test(rec.rd)) {
+    return new Date(
+      Number(rec.rd.slice(0, 4)),
+      Number(rec.rd.slice(4, 6)) - 1,
+      Number(rec.rd.slice(6, 8))
+    ).getTime()
+  }
+  return Number.MAX_SAFE_INTEGER
+}
+
 export function useLexisApp() {
   const audio = useAudio()
 
@@ -166,6 +179,12 @@ export function useLexisApp() {
     return detailMap[w.id] ?? null
   })
 
+  const currentDetailLoading = computed<boolean>(() => {
+    const w = currentWord.value
+    if (!w) return false
+    return !!detailLoading[w.id]
+  })
+
   const availableDetailTabs = computed<DetailTab[]>(() => {
     const w = currentWord.value
     const list: DetailTab[] = ['senses', 'ex', 'phr']
@@ -210,20 +229,23 @@ export function useLexisApp() {
   const isLocalMode = computed(() => state.value?.capabilities?.mode === 'local')
 
   const dueReviewIds = computed<number[]>(() => {
-    if (!state.value || !isLocalMode.value) return []
+    if (!state.value) return []
     const learned = state.value.progress.learned || {}
     const now = Date.now()
     const dueWords = state.value.words.filter((w) =>
       isRecordDueForReview(learned[String(w.id)], now)
     )
-    // Prioritize in-progress Learning/Relearning cards first, then most overdue reviews
+    // 云端账号模式的已学词只有 rd（官方到期日），本地模式使用 FSRS dueAt。
+    // 两种模式都优先安排 Learning/Relearning 中的卡片，再按到期时间从早到晚复习。
     dueWords.sort((a, b) => {
-      const fa = learned[String(a.id)]?.fsrs
-      const fb = learned[String(b.id)]?.fsrs
+      const ra = learned[String(a.id)]
+      const rb = learned[String(b.id)]
+      const fa = ra?.fsrs
+      const fb = rb?.fsrs
       const pa = fa && (fa.state === 1 || fa.state === 3) ? 0 : 1
       const pb = fb && (fb.state === 1 || fb.state === 3) ? 0 : 1
       if (pa !== pb) return pa - pb
-      return (fa?.dueAt || 0) - (fb?.dueAt || 0)
+      return reviewSortTime(ra) - reviewSortTime(rb)
     })
     return dueWords.map((w) => w.id)
   })
@@ -347,7 +369,7 @@ export function useLexisApp() {
       nextIds = starred.length ? starred.map((w) => w.id) : words.map((w) => w.id)
     } else if (queueScope.value === 'all') {
       nextIds = words.map((w) => w.id)
-    } else if (isLocalMode.value) {
+    } else {
       const dueIds = dueReviewIds.value
       const dueSet = new Set(dueIds)
       const remaining = dailyRemaining.value
@@ -384,20 +406,13 @@ export function useLexisApp() {
         dailyCompleted.value = words.length > 0
         const learnedWords = words
           .filter((w) => (learned[String(w.id)]?.at || 0) > 0)
-          .sort((a, b) => (learned[String(b.id)]?.at || 0) - (learned[String(a.id)]?.at || 0))
-        nextIds = learnedWords.length ? learnedWords.map((w) => w.id) : words.map((w) => w.id)
-      }
-    } else {
-      const remaining = dailyRemaining.value
-      const unlearned = words.filter((w) => !learned[String(w.id)])
-      if (remaining > 0 && unlearned.length > 0) {
-        nextIds = unlearned.slice(0, remaining).map((w) => w.id)
-      } else {
-        dailyCompleted.value = words.length > 0
-        // When today's goal is already complete, review learned words (most recent first) instead of silently looping new batches
-        const learnedWords = words
-          .filter((w) => !!learned[String(w.id)])
-          .sort((a, b) => (learned[String(b.id)]?.at || 0) - (learned[String(a.id)]?.at || 0))
+          .sort((a, b) => {
+            const ra = learned[String(a.id)]
+            const rb = learned[String(b.id)]
+            const ta = Math.max(ra?.reviewedAt || 0, ra?.at || 0)
+            const tb = Math.max(rb?.reviewedAt || 0, rb?.at || 0)
+            return tb - ta
+          })
         nextIds = learnedWords.length ? learnedWords.map((w) => w.id) : words.map((w) => w.id)
       }
     }
@@ -664,8 +679,11 @@ export function useLexisApp() {
     }
 
     if (mark === 'known' || mark === 'familiar') {
+      const intervalHint = res.intervalLabel || (mark === 'known' ? '7天' : '1天')
       showToast(
-        mark === 'known' ? '已标记「熟」并同步 (+7天)' : '已标记「认识」并同步 (+1天)',
+        mark === 'known'
+          ? `已标记「熟」并同步 (+${intervalHint})`
+          : `已标记「认识」并同步 (+${intervalHint})`,
         'success'
       )
       if (queueScope.value === 'daily') {
@@ -1460,6 +1478,7 @@ export function useLexisApp() {
     dailyCompleted,
     currentWord,
     currentDetail,
+    currentDetailLoading,
     totalWordsCount,
     totalLearnedCount,
     favCount,

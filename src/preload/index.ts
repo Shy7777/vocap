@@ -14,6 +14,7 @@ import type {
   StudyPreferences,
   TtsConfig,
   TtsLang,
+  UpdateCheckInfo,
   WordMark,
   WordMetaPatch,
   WordSense
@@ -193,6 +194,11 @@ const api: LexisApi = {
   localSyncNow: () => ipcRenderer.invoke('local-sync-now'),
   // App Update & Printable PDF Worksheet Export
   appCheckUpdate: (force?: boolean) => ipcRenderer.invoke('app-check-update', force),
+  appGetUpdateStatus: () => ipcRenderer.invoke('app-get-update-status'),
+  appDownloadUpdate: () => ipcRenderer.invoke('app-download-update'),
+  appInstallUpdate: () => ipcRenderer.invoke('app-install-update'),
+  appSkipUpdate: (version: string) => ipcRenderer.invoke('app-skip-update', version),
+  setMenuBarTitle: (title: string) => ipcRenderer.send('set-menubar-title', title),
   exportDictationPdf: (params: {
     title: string
     subtitle?: string
@@ -220,7 +226,9 @@ const api: LexisApi = {
   onAiStream: (fn: (ev: AiStreamEvent) => void) => subscribe<AiStreamEvent>('ai-stream', fn),
   onOpenAiLookup: (fn: (text: string) => void) => subscribe<string>('open-ai-lookup', fn),
   onDictProgress: (fn: (ev: EcdictProgressEvent) => void) =>
-    subscribe<EcdictProgressEvent>('dict-progress', fn)
+    subscribe<EcdictProgressEvent>('dict-progress', fn),
+  onUpdateStatus: (fn: (info: UpdateCheckInfo) => void) =>
+    subscribe<UpdateCheckInfo>('update-status', fn)
 }
 
 contextBridge.exposeInMainWorld('api', api)

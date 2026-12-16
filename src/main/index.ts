@@ -24,6 +24,7 @@ import type {
   CalendarDay,
   DashboardData,
   DataSourceMode,
+  LearnedRecord,
   OverviewData,
   RemoteWordBook,
   Settings,
@@ -47,7 +48,14 @@ import { VocapTtsService } from './ttsService'
 import { registerTtsIpc } from './ttsIpc'
 import { buildOverviewExport } from './overview-export'
 import { GeneralDictService } from './dictService'
-import { checkGitHubUpdate } from './updateService'
+import {
+  checkGitHubUpdate,
+  downloadAppUpdate,
+  getUpdateStatus,
+  initUpdateService,
+  installAppUpdate,
+  skipAppUpdate
+} from './updateService'
 import { exportWorksheetPdf } from './pdfExport'
 
 // Keep userData path consistent ('vocap') across platforms while displaying 'Vocap' in OS menus, Dock, and Force Quit
@@ -141,6 +149,8 @@ let customAnchor: { left: number; right: number; bottom: number; align: 'left' |
 // Active studying duration tracking (only when expanded & visible)
 let activeMs = 0
 let activeSince = 0
+let sessionNewMarks = 0
+let sessionReviewMarks = 0
 let lastTick = Date.now()
 
 const OVERVIEW_CACHE_TTL_MS = 60_000
@@ -454,12 +464,43 @@ function animateTo(expandedTarget: boolean): void {
   tick()
 }
 
+function shouldHideCapsuleInMenuBar(): boolean {
+  return (
+    process.platform === 'darwin' &&
+    Boolean(store.settings.macMenuBarMode && store.settings.macMenuBarMode !== 'off') &&
+    store.settings.hideCapsuleInMenuBar === true
+  )
+}
+
+function syncMenuBarWindowVisibility(): void {
+  if (!win || win.isDestroyed() || hideByBoss) return
+  if (collapsed && shouldHideCapsuleInMenuBar()) {
+    if (win.isVisible()) win.hide()
+  } else if (!win.isVisible()) {
+    win.showInactive()
+    keepTopmost()
+  }
+}
+
 function setCollapsed(nextCollapsed: boolean): void {
   if (collapsed === nextCollapsed) return
   collapsed = nextCollapsed
-  animateTo(!nextCollapsed)
   if (!nextCollapsed && win && !win.isDestroyed()) {
+    if (!win.isVisible() && !hideByBoss) {
+      win.show()
+      keepTopmost()
+    }
+    animateTo(true)
     win.focus()
+  } else {
+    animateTo(false)
+    if (shouldHideCapsuleInMenuBar() && win && !win.isDestroyed()) {
+      setTimeout(() => {
+        if (collapsed && shouldHideCapsuleInMenuBar() && win && !win.isDestroyed()) {
+          win.hide()
+        }
+      }, 160)
+    }
   }
   send('collapsed', nextCollapsed)
   updateTrayMenu()
@@ -584,8 +625,30 @@ function applySideEffects(syncLoginItem = false): void {
   if (collapsed) {
     setIgnoreMouse(!!store.settings.passThrough)
   }
+  if (
+    process.platform === 'darwin' &&
+    tray &&
+    (!store.settings.macMenuBarMode || store.settings.macMenuBarMode === 'off')
+  ) {
+    tray.setTitle('')
+  }
+  syncMenuBarWindowVisibility()
   syncDockVisibility()
   updateTrayMenu()
+}
+
+function parseCompactLt(lt?: unknown): number | null {
+  if (typeof lt === 'string' && /^\d{14}$/.test(lt)) {
+    return new Date(
+      Number(lt.slice(0, 4)),
+      Number(lt.slice(4, 6)) - 1,
+      Number(lt.slice(6, 8)),
+      Number(lt.slice(8, 10)),
+      Number(lt.slice(10, 12)),
+      Number(lt.slice(12, 14))
+    ).getTime()
+  }
+  return null
 }
 
 function parseServerTime(ut?: unknown, lt?: unknown): number {
@@ -602,16 +665,8 @@ function parseServerTime(ut?: unknown, lt?: unknown): number {
       ).getTime()
     }
   }
-  if (typeof lt === 'string' && /^\d{14}$/.test(lt)) {
-    return new Date(
-      Number(lt.slice(0, 4)),
-      Number(lt.slice(4, 6)) - 1,
-      Number(lt.slice(6, 8)),
-      Number(lt.slice(8, 10)),
-      Number(lt.slice(10, 12)),
-      Number(lt.slice(12, 14))
-    ).getTime()
-  }
+  const fromLt = parseCompactLt(lt)
+  if (fromLt != null) return fromLt
   return Date.now()
 }
 
@@ -692,19 +747,42 @@ function applyLearnedDiff(diff: Array<Record<string, unknown>>, syncTime?: strin
     const bi = d.bi
     if (st >= 3 && wi && (!bi || !bookId || String(bi) === bookId)) {
       const key = String(wi)
-      const serverAt = parseServerTime(d.ut, d.lt)
+      const lt = typeof d.lt === 'string' && /^\d{14}$/.test(d.lt) ? d.lt : undefined
+      const utMs = parseServerTime(d.ut, d.lt)
+      const firstAt = (lt ? parseCompactLt(lt) : null) ?? utMs
       const rd = typeof d.rd === 'string' ? d.rd : undefined
+      const prRaw = d.pr !== undefined && d.pr !== null && d.pr !== '' ? Number(d.pr) : NaN
+      const pr = Number.isFinite(prRaw) ? Math.max(0, Math.floor(prRaw)) : undefined
+      const duRaw = d.du !== undefined && d.du !== null && d.du !== '' ? Number(d.du) : NaN
+      const du = Number.isFinite(duRaw) && duRaw > 0 ? Math.round(duRaw) : undefined
+      const efRaw = d.ef !== undefined && d.ef !== null && d.ef !== '' ? Number(d.ef) : NaN
+      const ef = Number.isFinite(efRaw) && efRaw > 0 ? efRaw : undefined
+      const zu = typeof d.zu === 'string' && d.zu.trim() ? d.zu.trim() : undefined
+
       const prev = store.progress.learned[key]
-      if (!prev || prev.mark === 'server') {
-        store.progress.learned[key] = { at: serverAt, mark: 'server', rd, st }
-      } else {
-        store.progress.learned[key] = {
-          ...prev,
-          at: Math.max(prev.at, serverAt),
-          rd: rd ?? prev.rd,
-          st
-        }
+      const prevLatest = prev ? Math.max(prev.reviewedAt || 0, prev.at || 0) : 0
+      const serverIsNewer = !prev || utMs >= prevLatest
+      // Keep `at` as first-learned timestamp so reviewing due words never inflates today's new-word count.
+      const at = lt ? firstAt : prev && prev.at > 0 ? Math.min(prev.at, firstAt) : firstAt
+      const reviewedAt =
+        utMs > at || (pr ?? 0) > 0 ? Math.max(prev?.reviewedAt || 0, utMs) : prev?.reviewedAt
+      const merged: LearnedRecord = {
+        ...(prev || {}),
+        at,
+        mark: !prev || prev.mark === 'server' ? 'server' : prev.mark,
+        rd: serverIsNewer ? (rd ?? prev?.rd) : (prev?.rd ?? rd),
+        st
       }
+      if (reviewedAt) merged.reviewedAt = reviewedAt
+      if (lt || prev?.lt) merged.lt = lt ?? prev?.lt
+      const nextPr = serverIsNewer ? (pr ?? prev?.pr) : (prev?.pr ?? pr)
+      const nextDu = serverIsNewer ? (du ?? prev?.du) : (prev?.du ?? du)
+      const nextEf = serverIsNewer ? (ef ?? prev?.ef) : (prev?.ef ?? ef)
+      if (nextPr !== undefined) merged.pr = nextPr
+      if (nextDu !== undefined) merged.du = nextDu
+      if (nextEf !== undefined) merged.ef = nextEf
+      if (zu || prev?.zu) merged.zu = zu ?? prev?.zu
+      store.progress.learned[key] = merged
       applied += 1
     }
   }
@@ -940,16 +1018,20 @@ async function pullPlan(
   }
 }
 
-async function pushWord(wordId: number, word: string): Promise<void> {
+async function pushWord(wordId: number, word: string, zuOverride?: string): Promise<void> {
   if (!store.session || !store.settings.cloudWriteSync || !store.progress.bookCode) return
   try {
     const c = createClient()
     const ut = fmtDateTime(new Date(), false)
+    const zu =
+      zuOverride ||
+      assets?.getWord(wordId)?.zpk ||
+      `0_${wordId}_139_${Math.floor(Date.now() / 1000)}`
     const rec = [
       {
         wd: word,
         wi: wordId,
-        zu: `0_${wordId}_139_${Math.floor(Date.now() / 1000)}`,
+        zu,
         oc: '1',
         ut
       }
@@ -964,37 +1046,101 @@ async function pushWord(wordId: number, word: string): Promise<void> {
   }
 }
 
-async function pushProcess(wordId: number, word: string, mark: WordMark): Promise<void> {
+function buildCloudProcessUpdate(
+  wordId: number,
+  word: string,
+  mark: WordMark,
+  prev?: LearnedRecord
+): {
+  record: LearnedRecord
+  payload: Record<string, unknown>
+  days: number
+  isReview: boolean
+} {
+  const now = new Date()
+  const nowMs = now.getTime()
+  const isReview = (prev?.at || 0) > 0
+  const ut = fmtDateTime(now, false)
+  const lt = isReview ? prev?.lt || fmtDateTime(new Date(prev!.at), true) : fmtDateTime(now, true)
+  const zu = prev?.zu || assets?.getWord(wordId)?.zpk || `0_${wordId}_1_${Math.floor(nowMs / 1000)}`
+
+  const prevPr = prev?.pr ?? 0
+  const prevDu = prev?.du && prev.du > 0 ? prev.du : 1
+  const prevEf = prev?.ef && prev.ef >= 1.3 ? prev.ef : 2.5
+
+  let days: number
+  let nextPr: number
+  let nextEf: number
+  let tp: number
+  let dh: string
+  let rh: string
+  let ah: string
+
+  if (isReview) {
+    nextPr = prevPr + 1
+    nextEf = Math.min(mark === 'known' ? 3.0 : 2.8, Math.round((prevEf + 0.15) * 100) / 100)
+    days =
+      mark === 'known'
+        ? Math.min(180, Math.max(7, Math.round(Math.max(prevDu, 4) * nextEf)))
+        : prevPr === 0
+          ? Math.max(4, Math.round(prevDu * nextEf))
+          : Math.min(180, Math.max(prevDu + 1, Math.round(prevDu * nextEf)))
+    tp = 10002
+    dh = '0,20+1'
+    rh = '0A'
+    ah = '0,0'
+  } else {
+    days = MARK_SCHEDULE[mark] ?? 1
+    nextPr = 0
+    nextEf = 2.5
+    tp = 10001
+    dh = '0'
+    rh = '4'
+    ah = '4'
+  }
+
+  const rd = ymdPlus(days)
+  const record: LearnedRecord = {
+    ...(prev || {}),
+    at: isReview ? prev!.at : nowMs,
+    mark,
+    rd,
+    st: 3,
+    lt,
+    pr: nextPr,
+    du: days,
+    ef: nextEf,
+    zu,
+    ...(isReview ? { reviewedAt: nowMs } : {})
+  }
+  const payload: Record<string, unknown> = {
+    ut,
+    wd: word,
+    st: 3,
+    rd,
+    pr: nextPr,
+    du: days,
+    ef: nextEf.toFixed(2),
+    cf: 1,
+    wi: wordId,
+    zu,
+    lt,
+    tp,
+    dh,
+    rh,
+    ah,
+    ft: 1,
+    bt: 0,
+    bi: store.progress.bookId || store.plan?.mainbook_id || 0
+  }
+  return { record, payload, days, isReview }
+}
+
+async function pushProcess(payload: Record<string, unknown>): Promise<void> {
   if (!store.session || !store.settings.cloudWriteSync || !store.progress.bookCode) return
   try {
     const c = createClient()
-    const days = MARK_SCHEDULE[mark] ?? 1
-    const now = new Date()
-    const ut = fmtDateTime(now, false)
-    const lt = fmtDateTime(now, true)
-    const rec = [
-      {
-        ut,
-        wd: word,
-        st: 3,
-        rd: ymdPlus(days),
-        pr: 0,
-        du: 20,
-        ef: '2.50',
-        cf: 0,
-        wi: wordId,
-        zu: `0_${wordId}_1_${Math.floor(Date.now() / 1000)}`,
-        lt,
-        tp: 10001,
-        dh: '0',
-        rh: '0',
-        ah: '0',
-        ft: 1,
-        bt: 0,
-        bi: store.progress.bookId || store.plan?.mainbook_id || 0
-      }
-    ]
-    const r = await c.uploadProcess(rec, store.progress.bookCode, store.progress.lastSync)
+    const r = await c.uploadProcess([payload], store.progress.bookCode, store.progress.lastSync)
     if (r.rc === 200 && typeof r.body?.sync_time === 'string') {
       store.progress.lastSync = r.body.sync_time
       store.saveProgress()
@@ -1012,6 +1158,12 @@ async function pushDuration(
   if (!ms || ms < 5000) return { ok: true, skipped: true }
   const c = createClient()
   const dur = Math.min(ms, 3 * 3600 * 1000)
+  const totalMarks = sessionNewMarks + sessionReviewMarks
+  const rdu =
+    totalMarks > 0 && sessionReviewMarks > 0
+      ? Math.round((dur * sessionReviewMarks) / totalMarks)
+      : 0
+  const ldu = Math.max(0, dur - rdu)
   const s = new Date(startedAt)
   const e = new Date(startedAt + dur)
   const bt = fmtDateTime(s, true)
@@ -1022,8 +1174,8 @@ async function pushDuration(
     et,
     ld: et.slice(0, 8),
     adu: dur,
-    ldu: dur,
-    rdu: 0,
+    ldu,
+    rdu,
     idu: 0,
     epdu: 0,
     fcdu: 0,
@@ -1470,6 +1622,38 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
         click: () => send('patch-settings', { capsuleTextColor: id })
       }))
     },
+    ...(isMac
+      ? [
+          {
+            label: '顶部菜单栏显示单词',
+            submenu: [
+              ...(
+                [
+                  { id: 'off', label: '关闭' },
+                  { id: 'word', label: '仅英文单词' },
+                  { id: 'word-meaning', label: '单词 + 中文释义' }
+                ] as const
+              ).map(({ id, label }) => ({
+                label,
+                type: 'radio' as const,
+                checked: (store.settings.macMenuBarMode ?? 'off') === id,
+                click: () => send('patch-settings', { macMenuBarMode: id })
+              })),
+              { type: 'separator' as const },
+              {
+                label: '菜单栏模式下隐藏桌面胶囊',
+                type: 'checkbox' as const,
+                enabled: (store.settings.macMenuBarMode ?? 'off') !== 'off',
+                checked: store.settings.hideCapsuleInMenuBar === true,
+                click: () =>
+                  send('patch-settings', {
+                    hideCapsuleInMenuBar: !store.settings.hideCapsuleInMenuBar
+                  })
+              }
+            ]
+          }
+        ]
+      : []),
     {
       label: '重置到右下角',
       accelerator: isMac ? 'Command+Shift+L' : 'Control+Shift+L',
@@ -1520,11 +1704,16 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
     ...(latestUpdateInfo?.hasUpdate
       ? [
           {
-            label: `发现新版本 v${latestUpdateInfo.latestVersion} — 前往下载`,
+            label: latestUpdateInfo.downloaded
+              ? `新版本 v${latestUpdateInfo.latestVersion} 已就绪 — 点击安装重启`
+              : `发现新版本 v${latestUpdateInfo.latestVersion} — 查看更新`,
             click: () => {
-              if (latestUpdateInfo?.releaseUrl) {
-                void shell.openExternal(latestUpdateInfo.releaseUrl)
+              if (latestUpdateInfo?.downloaded) {
+                void installAppUpdate()
+                return
               }
+              showAndFocusApp(true)
+              send('open-settings', undefined)
             }
           }
         ]
@@ -1666,7 +1855,9 @@ function registerCdnHeaderStrip(): void {
 function registerIpc(): void {
   ipcMain.handle('get-state', () => buildState())
   ipcMain.handle('get-detail', (_e, id: number) =>
-    isLocalMode() ? localProvider.getDetail(id) : assets.getDetail(id)
+    isLocalMode()
+      ? localProvider.getDetail(id, store.settings.onlineDictFallback !== false)
+      : assets.getDetail(id)
   )
   ipcMain.handle('lookup-word', async (_e, word: string) => {
     if (isLocalMode()) {
@@ -1715,20 +1906,31 @@ function registerIpc(): void {
     isLocalMode() ? localProvider.getAlphabetBase64() : assets.getAlphabetBase64()
   )
   ipcMain.on('prefetch-words', (_e, ids: number[]) => {
-    if (isLocalMode()) return
-    if (Array.isArray(ids) && ids.length) {
-      assets.enqueuePrefetch(ids.slice(0, 40))
+    if (!Array.isArray(ids) || !ids.length) return
+    if (isLocalMode()) {
+      localProvider.prefetchWords(ids.slice(0, 6), store.settings.onlineDictFallback !== false)
+      return
     }
+    assets.enqueuePrefetch(ids.slice(0, 40))
   })
   ipcMain.handle('fetch-remote-audio', async (_e, url: string) => {
-    if (typeof url !== 'string' || !url.startsWith('https://hwstatic.beingfine.cn/')) {
+    if (typeof url !== 'string') return null
+    if (url.startsWith('local-audio://')) {
+      return localProvider.readLocalAudioBase64(url)
+    }
+    const isOfficial = url.startsWith('https://hwstatic.beingfine.cn/')
+    const isTatoeba = url.startsWith('https://tatoeba.org/audio/download/')
+    if (!isOfficial && !isTatoeba) {
       return null
     }
     const cached = remoteAudioCache.get(url)
     if (cached) return cached
     try {
       const res = await fetch(url, {
-        headers: { 'User-Agent': 'okhttp/4.12.0 bbdc/5.11.10' }
+        headers: {
+          'User-Agent': isTatoeba ? 'Vocap/1.4' : 'okhttp/4.12.0 bbdc/5.11.10'
+        },
+        signal: AbortSignal.timeout(8_000)
       })
       if (!res.ok) return null
       const buf = Buffer.from(await res.arrayBuffer())
@@ -1907,16 +2109,25 @@ function registerIpc(): void {
       return localProvider.markWord(id, word, mark, store.settings.fsrsRetention)
     }
     const key = String(id)
+    const prev = store.progress.learned[key]
     store.progress.marks[key] = mark
     if (mark === 'known' || mark === 'familiar') {
-      store.progress.learned[key] = {
-        at: Date.now(),
-        mark,
-        rd: ymdPlus(MARK_SCHEDULE[mark] ?? 1),
-        st: 3
+      const { record, payload, days, isReview } = buildCloudProcessUpdate(id, word, mark, prev)
+      store.progress.learned[key] = record
+      if (isReview) {
+        sessionReviewMarks += 1
+      } else {
+        sessionNewMarks += 1
+        void pushWord(id, word, record.zu)
       }
-      void pushWord(id, word)
-      void pushProcess(id, word, mark)
+      void pushProcess(payload)
+      store.saveProgress()
+      return {
+        mark,
+        progress: store.progress,
+        graduated: true,
+        intervalLabel: `${days}天`
+      }
     }
     store.saveProgress()
     return { mark, progress: store.progress }
@@ -2083,6 +2294,8 @@ function registerIpc(): void {
       if (r.ok) {
         activeMs = 0
         activeSince = 0
+        sessionNewMarks = 0
+        sessionReviewMarks = 0
       }
       return r
     } catch (err) {
@@ -2314,6 +2527,8 @@ function registerIpc(): void {
       }
       activeMs = 0
       activeSince = 0
+      sessionNewMarks = 0
+      sessionReviewMarks = 0
     }
     store.settings.dataSource = nextMode
     store.saveSettings()
@@ -2635,6 +2850,27 @@ function registerIpc(): void {
     }
     return info
   })
+  ipcMain.handle('app-get-update-status', () => getUpdateStatus())
+  ipcMain.handle('app-download-update', () => downloadAppUpdate())
+  ipcMain.handle('app-install-update', () => installAppUpdate())
+  ipcMain.handle('app-skip-update', (_e, version: string) => {
+    const info = skipAppUpdate(version)
+    latestUpdateInfo = info
+    updateTrayMenu()
+    return info
+  })
+  ipcMain.on('set-menubar-title', (_e, rawTitle: string) => {
+    if (process.platform !== 'darwin' || !tray) return
+    const clean = String(rawTitle || '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, 42)
+    try {
+      tray.setTitle(clean ? ` ${clean}` : '', { fontType: 'monospacedDigit' })
+    } catch {
+      tray.setTitle(clean ? ` ${clean}` : '')
+    }
+  })
 
   ipcMain.handle(
     'export-dictation-pdf',
@@ -2813,6 +3049,22 @@ app.whenReady().then(() => {
 
   globalShortcut.register('CommandOrControl+Shift+L', () => {
     resetWindowPosition()
+  })
+
+  initUpdateService({
+    onStatus: (info) => {
+      latestUpdateInfo = info
+      send('update-status', info)
+      updateTrayMenu()
+    },
+    setQuitting: (q) => {
+      isQuitting = q
+    },
+    getSkippedVersion: () => store.settings.skippedUpdateVersion || '',
+    setSkippedVersion: (v) => {
+      store.settings.skippedUpdateVersion = v
+      store.saveSettings()
+    }
   })
 
   // Silent non-intrusive update check (6s after startup, cached for 12h)

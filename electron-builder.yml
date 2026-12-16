@@ -75,4 +75,9 @@ appImage:
 deb:
   artifactName: ${productName}-${version}-linux-${arch}.${ext}
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+publish:
+  provider: github
+  owner: huangjunsen0406
+  repo: vocap
+  releaseType: release
 npmRebuild: false

@@ -303,6 +303,7 @@ export interface TtsConfig {
   useForAiContent: boolean
   useForPhrases: boolean
   overrideWordAudio: boolean
+  overrideExampleAudio?: boolean
   useForWalkmanZh: boolean
   useForWalkmanSpell: boolean
 }
@@ -393,12 +394,28 @@ export interface LocalSyncResult {
   state?: AppState
 }
 
+export interface UpdateDownloadProgress {
+  percent: number
+  bytesPerSecond: number
+  transferred: number
+  total: number
+}
+
 export interface UpdateCheckInfo {
   currentVersion: string
   latestVersion: string
   hasUpdate: boolean
   releaseUrl: string
+  releaseNotes?: string
   checkedAt: number
+  isPackaged?: boolean
+  canAutoUpdate?: boolean
+  checking?: boolean
+  downloading?: boolean
+  downloaded?: boolean
+  downloadProgress?: UpdateDownloadProgress | null
+  skippedVersion?: string
+  error?: string | null
 }
 
 export type FsrsState = 0 | 1 | 2 | 3 // 0=New, 1=Learning, 2=Review, 3=Relearning
@@ -469,6 +486,8 @@ export interface ImportWordbookResult {
   error?: string
 }
 
+export type MacMenuBarMode = 'off' | 'word' | 'word-meaning'
+
 export interface Settings {
   settingsVersion?: number
   skin: Skin
@@ -482,8 +501,13 @@ export interface Settings {
   capsuleShowPhonetic?: boolean
   capsuleShowMeaning?: boolean
   capsuleShowProgress?: boolean
+  macMenuBarMode?: MacMenuBarMode
+  hideCapsuleInMenuBar?: boolean
+  walkmanLyricsBar?: boolean
+  reviewPulseMinutes?: number
   walkmanGlobalHotkeys: boolean
   checkUpdates: boolean
+  skippedUpdateVersion?: string
   localSync: LocalSyncConfig
   passThrough: boolean
   hoverExpand: boolean
@@ -517,6 +541,12 @@ export interface LearnedRecord {
   mark: WordMark | 'server'
   rd?: string
   st?: number
+  reviewedAt?: number
+  lt?: string
+  pr?: number
+  du?: number
+  ef?: number
+  zu?: string
   fsrs?: FsrsCardState
 }
 
@@ -925,6 +955,12 @@ export interface LexisApi {
   localSyncNow: () => Promise<LocalSyncResult>
   // App Update & Printable PDF Worksheet Export
   appCheckUpdate: (force?: boolean) => Promise<UpdateCheckInfo | null>
+  appGetUpdateStatus: () => Promise<UpdateCheckInfo>
+  appDownloadUpdate: () => Promise<{ ok: boolean; error?: string }>
+  appInstallUpdate: () => Promise<{ ok: boolean; error?: string }>
+  appSkipUpdate: (version: string) => Promise<UpdateCheckInfo>
+  setMenuBarTitle: (title: string) => void
+  onUpdateStatus: (fn: (info: UpdateCheckInfo) => void) => () => void
   exportDictationPdf: (params: {
     title: string
     subtitle?: string

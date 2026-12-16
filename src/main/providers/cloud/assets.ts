@@ -235,6 +235,10 @@ export class VocapAssets {
     return this.activeBook.words
   }
 
+  getWord(id: number): WordItem | undefined {
+    return this.wordById.get(id)
+  }
+
   getChapters(): ChapterItem[] {
     return this.activeBook.chapters || []
   }

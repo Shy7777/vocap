@@ -17,6 +17,7 @@ export interface ParsedImportWord {
   phr: WordPhrase[]
   confuse: string[]
   chapter?: string
+  audioFile?: string
 }
 
 export interface ParsedImportBook {
@@ -24,6 +25,7 @@ export interface ParsedImportBook {
   format: LocalImportFormat
   hasChapters: boolean
   words: ParsedImportWord[]
+  mediaFiles?: Map<string, Buffer>
 }
 
 const MAX_IMPORT_WORDS = 100_000
@@ -626,15 +628,108 @@ function extractZipEntry(zipBuf: Buffer, matchName: (name: string) => boolean): 
   return null
 }
 
+const MAX_ANKI_MEDIA_BYTES = 80 * 1024 * 1024
+const ALLOWED_AUDIO_EXT = new Set(['.mp3', '.ogg', '.wav', '.m4a', '.aac', '.opus', '.flac'])
+
+function sanitizeMediaFilename(raw: string): string {
+  const base = path.basename(String(raw || '').trim())
+  return base.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120)
+}
+
+function extractSoundTags(rawField: string): string[] {
+  const out: string[] = []
+  const re = /\[sound:([^\]]+)\]/gi
+  let m: RegExpExecArray | null
+  while ((m = re.exec(rawField)) !== null) {
+    const name = String(m[1] || '').trim()
+    if (name) out.push(name)
+  }
+  return out
+}
+
+// Single-pass ZIP multi-entry extractor supporting Stored (0) and Deflate (8)
+function extractZipEntries(
+  zipBuf: Buffer,
+  wantedNames: Set<string>,
+  maxTotalBytes = MAX_ANKI_MEDIA_BYTES
+): Map<string, Buffer> {
+  const result = new Map<string, Buffer>()
+  if (!wantedNames.size) return result
+
+  const minPos = Math.max(0, zipBuf.length - 65557)
+  let eocdPos = -1
+  for (let i = zipBuf.length - 22; i >= minPos; i--) {
+    if (zipBuf.readUInt32LE(i) === 0x06054b50) {
+      eocdPos = i
+      break
+    }
+  }
+  if (eocdPos < 0) return result
+
+  const cdEntries = zipBuf.readUInt16LE(eocdPos + 10)
+  let cdOffset = zipBuf.readUInt32LE(eocdPos + 16)
+  let totalBytes = 0
+
+  for (let i = 0; i < cdEntries && result.size < wantedNames.size; i++) {
+    if (cdOffset + 46 > zipBuf.length || zipBuf.readUInt32LE(cdOffset) !== 0x02014b50) break
+    const method = zipBuf.readUInt16LE(cdOffset + 10)
+    const compSize = zipBuf.readUInt32LE(cdOffset + 20)
+    const nameLen = zipBuf.readUInt16LE(cdOffset + 28)
+    const extraLen = zipBuf.readUInt16LE(cdOffset + 30)
+    const commentLen = zipBuf.readUInt16LE(cdOffset + 32)
+    const localHeaderOffset = zipBuf.readUInt32LE(cdOffset + 42)
+    const name = zipBuf.subarray(cdOffset + 46, cdOffset + 46 + nameLen).toString('utf8')
+
+    if (wantedNames.has(name) && localHeaderOffset + 30 <= zipBuf.length) {
+      const lNameLen = zipBuf.readUInt16LE(localHeaderOffset + 26)
+      const lExtraLen = zipBuf.readUInt16LE(localHeaderOffset + 28)
+      const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen
+      const compData = zipBuf.subarray(dataStart, dataStart + compSize)
+      try {
+        const buf =
+          method === 0 ? Buffer.from(compData) : method === 8 ? zlib.inflateRawSync(compData) : null
+        if (buf && buf.length > 0 && totalBytes + buf.length <= maxTotalBytes) {
+          totalBytes += buf.length
+          result.set(name, buf)
+        }
+      } catch {
+        // skip corrupted media entry
+      }
+    }
+    cdOffset += 46 + nameLen + extraLen + commentLen
+  }
+  return result
+}
+
 function parseAnkiApkg(
   zipBuf: Buffer,
-  fallbackName: string
-): { name: string; words: ParsedImportWord[] } {
+  fallbackName: string,
+  extractMedia = true
+): { name: string; words: ParsedImportWord[]; mediaFiles?: Map<string, Buffer> } {
   const dbBuf =
     extractZipEntry(zipBuf, (n) => n === 'collection.anki21') ||
     extractZipEntry(zipBuf, (n) => n === 'collection.anki2')
   if (!dbBuf) {
     throw new Error('未在 .apkg 中找到 Anki 词库数据库（暂不支持新版 zstd anki21b 压缩包）')
+  }
+
+  // Build media index from Anki's JSON `media` manifest (entryKey -> original filename)
+  const nameToZipKey = new Map<string, string>()
+  if (extractMedia) {
+    const mediaManifestBuf = extractZipEntry(zipBuf, (n) => n === 'media')
+    if (mediaManifestBuf) {
+      try {
+        const parsedMedia = JSON.parse(mediaManifestBuf.toString('utf8')) as Record<string, string>
+        for (const [zipKey, origName] of Object.entries(parsedMedia || {})) {
+          const ext = path.extname(String(origName || '')).toLowerCase()
+          if (ALLOWED_AUDIO_EXT.has(ext)) {
+            nameToZipKey.set(origName, zipKey)
+          }
+        }
+      } catch {
+        // Anki 2.1.50+ protobuf media manifest or invalid JSON: proceed gracefully without audio
+      }
+    }
   }
 
   const tmpFile = path.join(
@@ -661,26 +756,65 @@ function parseAnkiApkg(
 
     const rows = db.prepare('SELECT flds FROM notes').all() as Array<{ flds?: string }>
     const words: ParsedImportWord[] = []
+    const neededZipKeys = new Set<string>()
+    const zipKeyToSafeName = new Map<string, string>()
+
+    const registerAudioRef = (origName: string): string => {
+      const zipKey = nameToZipKey.get(origName)
+      if (!zipKey) return ''
+      const safe = `${zipKey}_${sanitizeMediaFilename(origName)}`
+      neededZipKeys.add(zipKey)
+      zipKeyToSafeName.set(zipKey, safe)
+      return safe
+    }
+
     for (const r of rows) {
       if (words.length >= MAX_IMPORT_WORDS) break
-      const fields = String(r.flds || '')
-        .split('\x1f')
-        .map((f) => stripHtml(f))
+      const rawFields = String(r.flds || '').split('\x1f')
+      const fields = rawFields.map((f) => stripHtml(f))
       const front = (fields[0] || '').split('\n')[0]?.trim() || ''
       if (!front || front.length > 80) continue
 
       let us = ''
       let meaning = ''
       let exEn = ''
+      let wordAudioSafe = ''
+      let exAudioSafe = ''
+
+      const frontSounds = extractSoundTags(rawFields[0] || '')
+      if (frontSounds.length) {
+        wordAudioSafe = registerAudioRef(frontSounds[0])
+      }
+
       for (let i = 1; i < fields.length; i++) {
+        const raw = rawFields[i] || ''
         const val = fields[i]
-        if (!val) continue
+        const sounds = extractSoundTags(raw)
+        if (!val) {
+          if (!wordAudioSafe && sounds.length) {
+            wordAudioSafe = registerAudioRef(sounds[0])
+          } else if (!exAudioSafe && sounds.length) {
+            exAudioSafe = registerAudioRef(sounds[0])
+          }
+          continue
+        }
         if (!us && /^[/[].{1,48}[/\]]$/.test(val.split('\n')[0] || '')) {
           us = cleanPhonetic(val.split('\n')[0])
+          if (!wordAudioSafe && sounds.length) {
+            wordAudioSafe = registerAudioRef(sounds[0])
+          }
         } else if (!meaning) {
           meaning = val
+          if (!wordAudioSafe && sounds.length) {
+            wordAudioSafe = registerAudioRef(sounds[0])
+          }
         } else if (!exEn && /[A-Za-z]{3,}\s+[A-Za-z]{2,}/.test(val)) {
           exEn = val
+          if (!exAudioSafe && sounds.length) {
+            exAudioSafe = registerAudioRef(sounds[0])
+          }
+        } else if (!exAudioSafe && sounds.length) {
+          exAudioSafe = registerAudioRef(sounds[0])
         }
       }
 
@@ -689,12 +823,36 @@ function parseAnkiApkg(
         us,
         uk: us,
         senses: parseSensesString(meaning),
-        ex: exEn ? [{ e: exEn, c: '', b: 'Anki 例句', u: '', i: '' }] : [],
+        ex: exEn
+          ? [
+              {
+                e: exEn,
+                c: '',
+                b: exAudioSafe ? 'Anki 原声例句' : 'Anki 例句',
+                u: exAudioSafe ? `local-audio-pending://${exAudioSafe}` : '',
+                i: ''
+              }
+            ]
+          : [],
         phr: [],
-        confuse: []
+        confuse: [],
+        ...(wordAudioSafe ? { audioFile: wordAudioSafe } : {})
       })
     }
-    return { name: deckName, words }
+
+    let mediaFiles: Map<string, Buffer> | undefined
+    if (extractMedia && neededZipKeys.size > 0) {
+      const extracted = extractZipEntries(zipBuf, neededZipKeys)
+      if (extracted.size > 0) {
+        mediaFiles = new Map<string, Buffer>()
+        for (const [zipKey, buf] of extracted.entries()) {
+          const safe = zipKeyToSafeName.get(zipKey)
+          if (safe) mediaFiles.set(safe, buf)
+        }
+      }
+    }
+
+    return { name: deckName, words, mediaFiles }
   } finally {
     try {
       db?.close()
@@ -727,6 +885,7 @@ function dedupeWords(words: ParsedImportWord[]): ParsedImportWord[] {
       if (!existing.senses.length && item.senses.length) existing.senses = item.senses
       if (!existing.ex.length && item.ex.length) existing.ex = item.ex
       if (!existing.phr.length && item.phr.length) existing.phr = item.phr
+      if (!existing.audioFile && item.audioFile) existing.audioFile = item.audioFile
     }
   }
   return ordered
@@ -736,6 +895,7 @@ export function parseImportSource(params: {
   filePath?: string
   rawText?: string
   fileName?: string
+  extractMedia?: boolean
 }): ParsedImportBook {
   const filePath = params.filePath?.trim()
   const ext = path
@@ -751,13 +911,14 @@ export function parseImportSource(params: {
   if (ext === 'apkg') {
     if (!filePath) throw new Error('导入 Anki 牌组请选择本地 .apkg 文件')
     const buf = fs.readFileSync(filePath)
-    const parsed = parseAnkiApkg(buf, baseName)
+    const parsed = parseAnkiApkg(buf, baseName, params.extractMedia !== false)
     const words = dedupeWords(parsed.words)
     return {
       suggestedName: parsed.name || baseName,
       format: 'apkg',
       hasChapters: words.some((w) => !!w.chapter),
-      words
+      words,
+      mediaFiles: parsed.mediaFiles
     }
   }
 

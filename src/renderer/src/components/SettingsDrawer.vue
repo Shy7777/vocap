@@ -265,16 +265,33 @@ function saveLocalSync(partial: Partial<LocalSyncConfig>): void {
 const updateInfo = ref<UpdateCheckInfo | null>(null)
 const checkingUpdate = ref(false)
 const updateCheckedNotice = ref(false)
+const updateActionBusy = ref(false)
+const updateActionErr = ref('')
+let unsubUpdateStatus: (() => void) | null = null
+
+const updateProgressPct = computed(() =>
+  Math.round(updateInfo.value?.downloadProgress?.percent || 0)
+)
+const updateSpeedLabel = computed(() => {
+  const bps = updateInfo.value?.downloadProgress?.bytesPerSecond || 0
+  return bps > 0 ? `${formatBytes(bps)}/s` : ''
+})
+const showUpdateBanner = computed(() => {
+  const u = updateInfo.value
+  if (!u) return false
+  return Boolean(u.hasUpdate || u.downloading || u.downloaded || u.error || updateActionErr.value)
+})
 
 async function runCheckUpdate(force = false): Promise<void> {
   if (checkingUpdate.value) return
   checkingUpdate.value = true
   updateCheckedNotice.value = false
+  updateActionErr.value = ''
   try {
     const info = await window.api.appCheckUpdate(force)
     if (info) {
       updateInfo.value = info
-      if (force && !info.hasUpdate) {
+      if (force && !info.hasUpdate && !info.error) {
         updateCheckedNotice.value = true
         setTimeout(() => {
           updateCheckedNotice.value = false
@@ -286,6 +303,41 @@ async function runCheckUpdate(force = false): Promise<void> {
   } finally {
     checkingUpdate.value = false
   }
+}
+
+async function startDownloadUpdate(): Promise<void> {
+  if (updateActionBusy.value) return
+  updateActionBusy.value = true
+  updateActionErr.value = ''
+  try {
+    const res = await window.api.appDownloadUpdate()
+    if (!res.ok && res.error) {
+      updateActionErr.value = res.error
+    }
+  } finally {
+    updateActionBusy.value = false
+  }
+}
+
+async function startInstallUpdate(): Promise<void> {
+  if (updateActionBusy.value) return
+  updateActionBusy.value = true
+  updateActionErr.value = ''
+  try {
+    const res = await window.api.appInstallUpdate()
+    if (!res.ok && res.error) {
+      updateActionErr.value = res.error
+    }
+  } finally {
+    updateActionBusy.value = false
+  }
+}
+
+async function skipCurrentUpdate(): Promise<void> {
+  const ver = updateInfo.value?.latestVersion
+  if (!ver) return
+  updateActionErr.value = ''
+  updateInfo.value = await window.api.appSkipUpdate(ver)
 }
 
 function openReleaseUrl(): void {
@@ -303,6 +355,13 @@ function quitApp(): void {
 }
 
 onMounted(() => {
+  unsubUpdateStatus = window.api.onUpdateStatus((info) => {
+    updateInfo.value = info
+    if (!info.checking) checkingUpdate.value = false
+  })
+  void window.api.appGetUpdateStatus().then((info) => {
+    if (info) updateInfo.value = info
+  })
   if (props.settings.checkUpdates !== false) {
     void runCheckUpdate(false)
   }
@@ -310,6 +369,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (countdownTimer) clearInterval(countdownTimer)
+  unsubUpdateStatus?.()
 })
 </script>
 
@@ -787,6 +847,92 @@ onUnmounted(() => {
               </div>
             </div>
 
+            <div v-if="isMac" class="space-y-2 px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">macOS 顶部菜单栏显示单词</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  在系统顶部状态栏同步展示当前词条，无痕轻量背词
+                </div>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button
+                  v-for="opt in [
+                    { id: 'off', label: '关闭' },
+                    { id: 'word', label: '仅英文单词' },
+                    { id: 'word-meaning', label: '单词 + 释义' }
+                  ] as const"
+                  :key="opt.id"
+                  type="button"
+                  :data-act="`menubar-mode-${opt.id}`"
+                  class="rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                  :class="
+                    (settings.macMenuBarMode ?? 'off') === opt.id
+                      ? 'border-primary/50 bg-primary/15 text-primary'
+                      : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
+                  "
+                  @click="emit('saveSettings', { macMenuBarMode: opt.id })"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+              <div
+                v-if="(settings.macMenuBarMode ?? 'off') !== 'off'"
+                class="flex items-center justify-between pt-1"
+              >
+                <span class="text-[11px] text-muted-foreground">
+                  收起态隐藏桌面胶囊（仅保留顶部菜单栏）
+                </span>
+                <Switch
+                  :model-value="settings.hideCapsuleInMenuBar === true"
+                  @update:model-value="(v) => emit('saveSettings', { hideCapsuleInMenuBar: !!v })"
+                />
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">随身听桌面歌词条</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  开启后随身听收起为胶囊时实时滚动双语例句；关闭仅保留单词条
+                </div>
+              </div>
+              <Switch
+                :model-value="settings.walkmanLyricsBar !== false"
+                @update:model-value="(v) => emit('saveSettings', { walkmanLyricsBar: !!v })"
+              />
+            </div>
+
+            <div class="space-y-2 px-3 py-2.5">
+              <div>
+                <div class="text-xs font-medium text-foreground">轻节律微复习提醒</div>
+                <div class="text-[10.5px] text-muted-foreground">
+                  收起态且有到期复习词时，按间隔柔和呼吸点亮胶囊圆点，不弹窗打扰
+                </div>
+              </div>
+              <div class="grid grid-cols-4 gap-1.5">
+                <button
+                  v-for="opt in [
+                    { v: 0, label: '关闭' },
+                    { v: 30, label: '30 分钟' },
+                    { v: 45, label: '45 分钟' },
+                    { v: 60, label: '60 分钟' }
+                  ]"
+                  :key="opt.v"
+                  type="button"
+                  :data-act="`review-pulse-${opt.v}`"
+                  class="rounded-lg border px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                  :class="
+                    (settings.reviewPulseMinutes ?? 0) === opt.v
+                      ? 'border-primary/50 bg-primary/15 text-primary'
+                      : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
+                  "
+                  @click="emit('saveSettings', { reviewPulseMinutes: opt.v })"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+
             <div class="flex items-center justify-between px-3 py-2.5">
               <div>
                 <div class="text-xs font-medium text-foreground">随身听全局媒体热键</div>
@@ -1042,10 +1188,106 @@ onUnmounted(() => {
 
         <!-- Tab 5: Custom TTS & Edge-TTS Fallback -->
         <TabsContent value="tts">
-          <TtsSettingsTab :config="settings.tts" @save-tts="saveTtsConfig" />
+          <TtsSettingsTab
+            :config="settings.tts"
+            :default-accent="settings.accent"
+            @save-tts="saveTtsConfig"
+          />
         </TabsContent>
       </div>
     </Tabs>
+
+    <!-- In-App Auto-Update Banner (visible when an update is available, downloading, ready, or errored) -->
+    <div
+      v-if="showUpdateBanner && updateInfo"
+      class="space-y-2 border-t border-line bg-surface px-4 py-2.5"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex min-w-0 items-center gap-1.5 text-xs">
+          <Badge variant="success" class="shrink-0 font-mono text-[10px]">
+            v{{ updateInfo.latestVersion }}
+          </Badge>
+          <span class="truncate font-medium text-foreground">
+            {{
+              updateInfo.downloaded
+                ? '更新包已下载就绪，可重启安装'
+                : updateInfo.downloading
+                  ? `正在下载更新… ${updateProgressPct}%`
+                  : updateInfo.hasUpdate
+                    ? '发现新版本 Vocap'
+                    : '检查更新提示'
+            }}
+          </span>
+        </div>
+        <span
+          v-if="updateInfo.downloading && updateSpeedLabel"
+          class="shrink-0 font-mono text-[10px] text-muted-foreground"
+        >
+          {{ updateSpeedLabel }}
+        </span>
+      </div>
+
+      <div
+        v-if="updateInfo.downloading"
+        class="h-1.5 w-full overflow-hidden rounded-full bg-contrast/10"
+      >
+        <div
+          class="h-full rounded-full bg-primary transition-all duration-200"
+          :style="{ width: `${Math.max(4, updateProgressPct)}%` }"
+        />
+      </div>
+
+      <p
+        v-if="updateActionErr || updateInfo.error"
+        class="text-[10.5px] leading-snug text-rose-400"
+      >
+        {{ updateActionErr || updateInfo.error }}
+      </p>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Button
+          v-if="updateInfo.downloaded"
+          size="xs"
+          class="h-7 px-2.5 text-[11px]"
+          :disabled="updateActionBusy"
+          data-act="update-install-btn"
+          @click="startInstallUpdate"
+        >
+          <RefreshCw class="h-3 w-3" />
+          重启并安装
+        </Button>
+        <Button
+          v-else-if="updateInfo.hasUpdate && updateInfo.canAutoUpdate"
+          size="xs"
+          class="h-7 px-2.5 text-[11px]"
+          :disabled="updateInfo.downloading || updateActionBusy"
+          data-act="update-download-btn"
+          @click="startDownloadUpdate"
+        >
+          <Download class="h-3 w-3" />
+          {{ updateInfo.downloading ? `下载中 ${updateProgressPct}%` : '应用内下载更新' }}
+        </Button>
+        <Button
+          v-if="updateInfo.releaseUrl"
+          variant="outline"
+          size="xs"
+          class="h-7 px-2 text-[11px]"
+          @click="openReleaseUrl"
+        >
+          Release 页
+          <ArrowUpRight class="h-3 w-3" />
+        </Button>
+        <Button
+          v-if="updateInfo.hasUpdate && !updateInfo.downloading"
+          variant="ghost"
+          size="xs"
+          class="ml-auto h-7 px-2 text-[11px] text-muted-foreground"
+          @click="skipCurrentUpdate"
+        >
+          忽略此版
+        </Button>
+      </div>
+    </div>
 
     <!-- Persistent Footer with Version, Silent Update Badge & Quit App -->
     <div class="flex items-center justify-between gap-2 border-t border-line bg-footer px-4 py-2.5">
@@ -1054,12 +1296,16 @@ onUnmounted(() => {
           Vocap {{ appVersion ? `v${appVersion}` : '' }}
         </span>
         <button
-          v-if="updateInfo?.hasUpdate"
+          v-if="updateInfo?.hasUpdate && !updateInfo.downloading && !updateInfo.downloaded"
           type="button"
           data-act="update-badge"
           class="inline-flex items-center gap-0.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
-          title="点击前往 GitHub Releases 下载新版"
-          @click="openReleaseUrl"
+          :title="
+            updateInfo.canAutoUpdate
+              ? '点击开始应用内下载更新'
+              : '点击前往 GitHub Releases 下载新版'
+          "
+          @click="updateInfo.canAutoUpdate ? startDownloadUpdate() : openReleaseUrl()"
         >
           <span>新版 v{{ updateInfo.latestVersion }}</span>
           <ArrowUpRight class="h-2.5 w-2.5" />
@@ -1069,8 +1315,8 @@ onUnmounted(() => {
           type="button"
           data-act="check-update-btn"
           class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-muted-foreground/80 hover:bg-item-hover hover:text-foreground cursor-pointer"
-          title="静默检查 GitHub 新版本"
-          :disabled="checkingUpdate"
+          title="检查新版本（支持应用内下载与安装）"
+          :disabled="checkingUpdate || updateInfo?.downloading"
           @click="runCheckUpdate(true)"
         >
           <RefreshCw class="h-2.5 w-2.5" :class="checkingUpdate ? 'animate-spin' : ''" />

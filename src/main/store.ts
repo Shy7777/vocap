@@ -76,6 +76,7 @@ export const DEFAULT_TTS_CONFIG: Settings['tts'] = {
   useForAiContent: true,
   useForPhrases: true,
   overrideWordAudio: false,
+  overrideExampleAudio: false,
   useForWalkmanZh: false,
   useForWalkmanSpell: false
 }
@@ -117,8 +118,13 @@ export const DEFAULT_SETTINGS: Settings = {
   capsuleShowPhonetic: true,
   capsuleShowMeaning: true,
   capsuleShowProgress: true,
+  macMenuBarMode: 'off',
+  hideCapsuleInMenuBar: false,
+  walkmanLyricsBar: true,
+  reviewPulseMinutes: 0,
   walkmanGlobalHotkeys: false,
   checkUpdates: true,
+  skippedUpdateVersion: '',
   localSync: { ...DEFAULT_LOCAL_SYNC },
   passThrough: false,
   hoverExpand: false,

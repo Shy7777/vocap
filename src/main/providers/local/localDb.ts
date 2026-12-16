@@ -115,7 +115,8 @@ export class LocalVocapDb {
         senses_json TEXT NOT NULL DEFAULT '[]',
         examples_json TEXT NOT NULL DEFAULT '[]',
         phrases_json TEXT NOT NULL DEFAULT '[]',
-        confuse_json TEXT NOT NULL DEFAULT '[]'
+        confuse_json TEXT NOT NULL DEFAULT '[]',
+        audio_file TEXT NOT NULL DEFAULT ''
       );
       CREATE INDEX IF NOT EXISTS idx_words_book_seq ON words(book_id, seq);
       CREATE INDEX IF NOT EXISTS idx_words_lower ON words(word_lower);
@@ -145,8 +146,39 @@ export class LocalVocapDb {
       );
     `)
     this.migrateFsrsColumns(db)
+    this.migrateWordsColumns(db)
     this.db = db
     return db
+  }
+
+  private migrateWordsColumns(db: DatabaseSync): void {
+    const cols = db.prepare('PRAGMA table_info(words)').all() as Array<{ name?: string }>
+    const existing = new Set(cols.map((c) => String(c.name || '')))
+    if (!existing.has('audio_file')) {
+      db.exec("ALTER TABLE words ADD COLUMN audio_file TEXT NOT NULL DEFAULT '';")
+    }
+  }
+
+  getMediaRootDir(): string {
+    return path.join(app.getPath('userData'), 'local', 'media')
+  }
+
+  readLocalAudioBase64(relPath: string): string | null {
+    const clean = String(relPath || '')
+      .trim()
+      .replace(/^local-audio:\/\//i, '')
+      .replace(/^\/+/, '')
+    if (!clean || clean.includes('..') || path.isAbsolute(clean)) return null
+    const root = path.resolve(this.getMediaRootDir())
+    const full = path.resolve(root, clean)
+    if (!full.startsWith(root + path.sep)) return null
+    try {
+      if (!fs.existsSync(full)) return null
+      const buf = fs.readFileSync(full)
+      return buf.length >= 64 ? buf.toString('base64') : null
+    } catch {
+      return null
+    }
   }
 
   private migrateFsrsColumns(db: DatabaseSync): void {
@@ -320,9 +352,24 @@ export class LocalVocapDb {
 
       const insertChap = db.prepare('INSERT INTO chapters(book_id, seq, name) VALUES (?, ?, ?)')
       const insertWord = db.prepare(
-        `INSERT INTO words(book_id, chapter_id, seq, word, word_lower, us, uk, senses_json, examples_json, phrases_json, confuse_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO words(book_id, chapter_id, seq, word, word_lower, us, uk, senses_json, examples_json, phrases_json, confuse_json, audio_file)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
+
+      // Persist extracted Anki embedded human audio files under userData/local/media/<bookId>/
+      const savedMediaNames = new Set<string>()
+      if (parsed.mediaFiles && parsed.mediaFiles.size > 0) {
+        const bookMediaDir = path.join(this.getMediaRootDir(), String(bookId))
+        fs.mkdirSync(bookMediaDir, { recursive: true })
+        for (const [safeName, buf] of parsed.mediaFiles.entries()) {
+          try {
+            fs.writeFileSync(path.join(bookMediaDir, safeName), buf)
+            savedMediaNames.add(safeName)
+          } catch {
+            // ignore individual media write error
+          }
+        }
+      }
 
       const chapIdMap = new Map<string, number>()
       let chapSeq = 0
@@ -338,6 +385,18 @@ export class LocalVocapDb {
           chapId = Number(cr.lastInsertRowid)
           chapIdMap.set(chapName, chapId)
         }
+        const resolvedEx = (item.ex || []).map((ex) => {
+          if (typeof ex.u === 'string' && ex.u.startsWith('local-audio-pending://')) {
+            const fname = ex.u.slice('local-audio-pending://'.length)
+            return {
+              ...ex,
+              u: savedMediaNames.has(fname) ? `local-audio://${bookId}/${fname}` : ''
+            }
+          }
+          return ex
+        })
+        const wordAudioRel =
+          item.audioFile && savedMediaNames.has(item.audioFile) ? `${bookId}/${item.audioFile}` : ''
         insertWord.run(
           bookId,
           chapId,
@@ -347,9 +406,10 @@ export class LocalVocapDb {
           item.us || '',
           item.uk || item.us || '',
           JSON.stringify(item.senses || []),
-          JSON.stringify(item.ex || []),
+          JSON.stringify(resolvedEx),
           JSON.stringify(item.phr || []),
-          JSON.stringify(item.confuse || [])
+          JSON.stringify(item.confuse || []),
+          wordAudioRel
         )
       })
 
@@ -381,6 +441,14 @@ export class LocalVocapDb {
     if (this.getActiveBookId() === bookId) {
       const remaining = this.listBooks()
       this.setActiveBookId(remaining[0]?.id || 0)
+    }
+    try {
+      const bookMediaDir = path.join(this.getMediaRootDir(), String(bookId))
+      if (fs.existsSync(bookMediaDir)) {
+        fs.rmSync(bookMediaDir, { recursive: true, force: true })
+      }
+    } catch {
+      // ignore media cleanup error
     }
     return Number(res.changes || 0) > 0
   }
@@ -511,22 +579,101 @@ export class LocalVocapDb {
     }
   }
 
-  getWordDetail(wordId: number): WordDetail | null {
+  private computeOfflineConfuseWords(bookId: number, wordId: number, targetWord: string): string[] {
+    const target = targetWord.trim().toLowerCase()
+    if (target.length < 3 || /\s/.test(target)) return []
+    const db = this.ensureDb()
+    const rows = db
+      .prepare('SELECT id, word, word_lower FROM words WHERE book_id = ? AND id != ?')
+      .all(bookId, wordId) as Array<{ id: number; word: string; word_lower: string }>
+    if (!rows.length) return []
+
+    const levenshtein = (a: string, b: string): number => {
+      if (Math.abs(a.length - b.length) > 3) return 4
+      const m = a.length
+      const n = b.length
+      const dp = new Uint8Array(n + 1)
+      for (let j = 0; j <= n; j++) dp[j] = j
+      for (let i = 1; i <= m; i++) {
+        let prev = dp[0]
+        dp[0] = i
+        let rowMin = i
+        for (let j = 1; j <= n; j++) {
+          const tmp = dp[j]
+          const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1
+          dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost)
+          if (dp[j] < rowMin) rowMin = dp[j]
+          prev = tmp
+        }
+        if (rowMin > 3) return 4
+      }
+      return dp[n]
+    }
+
+    const scored: Array<{ w: string; score: number }> = []
+    const seen = new Set<string>([target])
+    for (const r of rows) {
+      const cand = String(r.word_lower || '').trim()
+      if (!cand || cand.length < 3 || /\s/.test(cand) || seen.has(cand)) continue
+      const lenDiff = Math.abs(cand.length - target.length)
+      if (lenDiff > 3) continue
+      let sharedPrefix = 0
+      const maxPref = Math.min(target.length, cand.length)
+      while (
+        sharedPrefix < maxPref &&
+        target.charCodeAt(sharedPrefix) === cand.charCodeAt(sharedPrefix)
+      ) {
+        sharedPrefix++
+      }
+      const dist = levenshtein(target, cand)
+      if (dist <= 2 || (sharedPrefix >= 4 && dist <= 3)) {
+        seen.add(cand)
+        const score = (4 - dist) * 10 + sharedPrefix * 2 - lenDiff
+        scored.push({ w: String(r.word), score })
+      }
+    }
+    scored.sort((a, b) => b.score - a.score)
+    return scored.slice(0, 6).map((x) => x.w)
+  }
+
+  getWordAudioFile(wordId: number): string {
+    const db = this.ensureDb()
+    const r = db.prepare('SELECT audio_file FROM words WHERE id = ?').get(wordId) as
+      { audio_file?: string } | undefined
+    return String(r?.audio_file || '')
+  }
+
+  updateWordExamples(wordId: number, examples: WordExample[]): void {
+    if (!examples.length) return
+    const db = this.ensureDb()
+    db.prepare('UPDATE words SET examples_json = ? WHERE id = ?').run(
+      JSON.stringify(examples),
+      wordId
+    )
+  }
+
+  getWordDetail(wordId: number): (WordDetail & { word?: string }) | null {
     const db = this.ensureDb()
     const r = db
       .prepare(
-        'SELECT id, word, us, uk, senses_json, examples_json, phrases_json, confuse_json FROM words WHERE id = ?'
+        'SELECT id, book_id, word, us, uk, senses_json, examples_json, phrases_json, confuse_json FROM words WHERE id = ?'
       )
       .get(wordId) as Record<string, unknown> | undefined
     if (!r) return null
+    const word = String(r.word || '')
+    let confuse = safeJson<string[]>(r.confuse_json, [])
+    if (!confuse.length && word) {
+      confuse = this.computeOfflineConfuseWords(Number(r.book_id), Number(r.id), word)
+    }
     return {
       id: Number(r.id),
+      word,
       us: String(r.us || ''),
       uk: String(r.uk || ''),
       senses: safeJson<WordSense[]>(r.senses_json, []),
       ex: safeJson<WordExample[]>(r.examples_json, []),
       phrase: safeJson<WordPhrase[]>(r.phrases_json, []),
-      confuse: safeJson<string[]>(r.confuse_json, [])
+      confuse
     }
   }
 

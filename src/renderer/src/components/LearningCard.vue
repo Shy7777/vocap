@@ -46,6 +46,7 @@ const props = defineProps<{
   skin: Skin
   word: WordItem | null
   detail: WordDetail | null
+  detailLoading?: boolean
   loggedIn: boolean
   dataSource: DataSourceMode
   book: BookMeta
@@ -139,7 +140,7 @@ const phoneticButtons = computed(() => {
 const scopeLabel = computed(() => {
   if (props.queueScope === 'daily') {
     if (props.dailyCompleted) return `今日已完成 ${props.learnedToday}/${props.dailyTarget} ✓`
-    if (props.dataSource === 'local' && (props.dueReviewCount || 0) > 0) {
+    if ((props.dueReviewCount || 0) > 0) {
       if (props.learnedToday >= props.dailyTarget) {
         return `待复习 ${props.dueReviewCount}`
       }
@@ -430,6 +431,7 @@ const stackMarkHints = computed(() =>
       v-else-if="word"
       :word="word"
       :detail="detail"
+      :detail-loading="detailLoading"
       :mode="mode"
       :tab="tab"
       :revealed="revealed"

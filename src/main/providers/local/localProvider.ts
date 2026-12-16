@@ -19,12 +19,17 @@ import type {
 import { LOCAL_CAPABILITIES, type VocabProvider } from '../types'
 import { parseImportSource } from './importer'
 import { LocalVocapDb } from './localDb'
+import { fetchTatoebaExamples } from './tatoebaService'
 
 export class LocalVocabProvider implements VocabProvider {
   readonly mode = 'local' as const
   readonly capabilities = LOCAL_CAPABILITIES
 
   private db = new LocalVocapDb()
+  private prefetchQueue: number[] = []
+  private prefetchRunning = false
+  private prefetchAllowOnline = true
+  private tatoebaAttemptedIds = new Set<number>()
   private cache: {
     meta: BookMeta
     words: WordItem[]
@@ -78,17 +83,62 @@ export class LocalVocabProvider implements VocabProvider {
     }
   }
 
-  async getDetail(id: number): Promise<WordDetail | null> {
-    return this.db.getWordDetail(id)
+  private needsTatoebaSupplement(
+    wordId: number,
+    detail: (WordDetail & { word?: string }) | null
+  ): boolean {
+    if (!detail || !detail.word) return false
+    if (this.tatoebaAttemptedIds.has(wordId)) return false
+    if (detail.ex.length >= 3) return false
+    if (detail.ex.some((x) => String(x.b || '').includes('Tatoeba'))) return false
+    return true
+  }
+
+  private async supplementWithTatoeba(
+    wordId: number,
+    detail: WordDetail & { word?: string }
+  ): Promise<void> {
+    if (!this.needsTatoebaSupplement(wordId, detail) || !detail.word) return
+    this.tatoebaAttemptedIds.add(wordId)
+    const need = Math.max(1, 3 - detail.ex.length)
+    const fetched = await fetchTatoebaExamples(detail.word, need + 2)
+    if (!fetched.length) return
+    const existingSet = new Set(detail.ex.map((x) => x.e.trim().toLowerCase()))
+    const additions = fetched
+      .filter((x) => !existingSet.has(x.e.trim().toLowerCase()))
+      .slice(0, need)
+    if (!additions.length) return
+    const merged = [...detail.ex, ...additions]
+    this.db.updateWordExamples(wordId, merged)
+    detail.ex = merged
+  }
+
+  async getDetail(id: number, allowOnlineExamples = true): Promise<WordDetail | null> {
+    const detail = this.db.getWordDetail(id)
+    if (!detail) return null
+    if (allowOnlineExamples && this.needsTatoebaSupplement(id, detail)) {
+      try {
+        await this.supplementWithTatoeba(id, detail)
+      } catch {
+        // non-fatal network failure; keep local detail cleanly
+      }
+    }
+    return detail
+  }
+
+  readLocalAudioBase64(relPath: string): string | null {
+    return this.db.readLocalAudioBase64(relPath)
   }
 
   async lookupWord(word: string): Promise<DictLookupResult | null> {
     return this.db.lookupWord(word)
   }
 
-  async getAudioBase64(_id: number, _kind: AccentType): Promise<string | null> {
-    // Local mode delegates speech synthesis cleanly to Custom TTS -> Free Edge-TTS -> System TTS
-    return null
+  async getAudioBase64(id: number, _kind: AccentType): Promise<string | null> {
+    // Prefer Anki .apkg extracted human audio when present; otherwise delegate cleanly to TTS
+    const rel = this.db.getWordAudioFile(id)
+    if (!rel) return null
+    return this.db.readLocalAudioBase64(rel)
   }
 
   getAlphabetBase64(): string | null {
@@ -163,8 +213,41 @@ export class LocalVocabProvider implements VocabProvider {
     return { ok: true }
   }
 
-  prefetchWords(_ids: number[]): void {
-    // All local words are already stored in SQLite WAL
+  prefetchWords(ids: number[], allowOnline = true): void {
+    this.prefetchAllowOnline = allowOnline
+    if (!allowOnline || !Array.isArray(ids) || !ids.length) return
+    const queued = new Set(this.prefetchQueue)
+    for (const rawId of ids.slice(0, 6)) {
+      const id = Number(rawId)
+      if (!Number.isFinite(id) || id <= 0 || queued.has(id)) continue
+      const existing = this.db.getWordDetail(id)
+      if (!this.needsTatoebaSupplement(id, existing)) continue
+      this.prefetchQueue.push(id)
+      queued.add(id)
+    }
+    if (!this.prefetchRunning && this.prefetchQueue.length > 0) {
+      void this.drainPrefetchQueue()
+    }
+  }
+
+  private async drainPrefetchQueue(): Promise<void> {
+    if (this.prefetchRunning) return
+    this.prefetchRunning = true
+    try {
+      while (this.prefetchQueue.length > 0 && this.prefetchAllowOnline) {
+        const id = this.prefetchQueue.shift()
+        if (!id) continue
+        const detail = this.db.getWordDetail(id)
+        if (!detail || !this.needsTatoebaSupplement(id, detail)) continue
+        try {
+          await this.supplementWithTatoeba(id, detail)
+        } catch {
+          // ignore transient prefetch network error
+        }
+      }
+    } finally {
+      this.prefetchRunning = false
+    }
   }
 
   previewImport(params: {
@@ -173,7 +256,7 @@ export class LocalVocabProvider implements VocabProvider {
     fileName?: string
   }): ImportWordbookPreview {
     try {
-      const parsed = parseImportSource(params)
+      const parsed = parseImportSource({ ...params, extractMedia: false })
       return {
         ok: true,
         filePath: params.filePath,

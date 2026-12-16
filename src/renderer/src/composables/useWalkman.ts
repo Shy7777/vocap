@@ -400,15 +400,25 @@ export function useWalkman(deps: {
           }
 
           const ex = detail?.ex?.[0]
-          if (ex?.u || ex?.e) {
+          const exUrl = ex?.u
+            ? /^(https?:\/\/|local-audio:\/\/)/i.test(ex.u)
+              ? ex.u
+              : `https://hwstatic.beingfine.cn${ex.u}`
+            : ''
+          if (exUrl || ex?.e) {
             stage.value = 'example'
-            if (ex.u) {
-              await audio.playUrlEnded(
-                `https://hwstatic.beingfine.cn${ex.u}`,
+            if (exUrl) {
+              const played = await audio.playUrlEnded(
+                exUrl,
                 exRate.value,
-                `wm-ex:${w.id}`
+                `wm-ex:${w.id}`,
+                ex?.e,
+                accent.value
               )
-            } else {
+              if (!played && ex?.e && myToken === runToken && isPlaying.value) {
+                await audio.speakSentenceEnded(ex.e, accent.value, exRate.value, `wm-ex:${w.id}`)
+              }
+            } else if (ex?.e) {
               await audio.speakSentenceEnded(ex.e, accent.value, exRate.value, `wm-ex:${w.id}`)
             }
             if (myToken !== runToken || !isPlaying.value) return
@@ -416,13 +426,18 @@ export function useWalkman(deps: {
 
             if (cfg.advSentenceSlow) {
               stage.value = 'example-slow'
-              if (ex.u) {
-                await audio.playUrlEnded(
-                  `https://hwstatic.beingfine.cn${ex.u}`,
+              if (exUrl) {
+                const played = await audio.playUrlEnded(
+                  exUrl,
                   0.75,
-                  `wm-exs:${w.id}`
+                  `wm-exs:${w.id}`,
+                  ex?.e,
+                  accent.value
                 )
-              } else {
+                if (!played && ex?.e && myToken === runToken && isPlaying.value) {
+                  await audio.speakSentenceEnded(ex.e, accent.value, 0.75, `wm-exs:${w.id}`)
+                }
+              } else if (ex?.e) {
                 await audio.speakSentenceEnded(ex.e, accent.value, 0.75, `wm-exs:${w.id}`)
               }
               if (myToken !== runToken || !isPlaying.value) return
@@ -581,13 +596,10 @@ export function useWalkman(deps: {
     const ex = mainExample.value
     if (!w || (!ex?.u && !ex?.e)) return
     if (ex.u) {
-      void audio.playUrl(
-        `https://hwstatic.beingfine.cn${ex.u}`,
-        exRate.value,
-        `wm-ex-tap:${w.id}`,
-        ex.e,
-        accent.value
-      )
+      const exUrl = /^(https?:\/\/|local-audio:\/\/)/i.test(ex.u)
+        ? ex.u
+        : `https://hwstatic.beingfine.cn${ex.u}`
+      void audio.playUrl(exUrl, exRate.value, `wm-ex-tap:${w.id}`, ex.e, accent.value)
     } else {
       void audio.speak(ex.e, accent.value, `wm-ex-tap:${w.id}`)
     }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useLexisApp } from './composables/useLexisApp'
 import { buildRecentCalendar } from './utils/date'
 import CapsuleBar from './components/CapsuleBar.vue'
@@ -56,6 +56,81 @@ watch(
   { immediate: true }
 )
 
+const isMac = computed(
+  () => typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent)
+)
+
+// macOS menubar word ticker (Tray.setTitle)
+const menuBarTitle = computed(() => {
+  if (!isMac.value) return ''
+  const mode = app.state.value?.settings.macMenuBarMode || 'off'
+  if (mode === 'off') return ''
+  const activeWord = app.walkman.active.value ? app.walkman.activeWord.value : app.currentWord.value
+  if (!activeWord) return ''
+  if (mode === 'word') return activeWord.w
+  const s = activeWord.senses?.[0]
+  const meaning = s ? `${s.p ? `${s.p} ` : ''}${s.i || ''}`.trim() : ''
+  return meaning ? `${activeWord.w} · ${meaning.slice(0, 16)}` : activeWord.w
+})
+
+watch(
+  menuBarTitle,
+  (title) => {
+    if (isMac.value) {
+      window.api.setMenuBarTitle(title)
+    }
+  },
+  { immediate: true }
+)
+
+// Gentle rhythm micro-review breathing pulse (non-intrusive dot glow when due reviews exist)
+const reviewPulseActive = ref(false)
+let lastStudyActivityAt = Date.now()
+let pulseCheckTimer: ReturnType<typeof setInterval> | null = null
+
+function resetReviewPulse(): void {
+  lastStudyActivityAt = Date.now()
+  reviewPulseActive.value = false
+}
+
+watch(
+  () => [
+    app.collapsed.value,
+    app.totalLearnedCount.value,
+    app.dueReviewCount.value,
+    app.state.value?.settings.reviewPulseMinutes
+  ],
+  ([isCollapsed, , dueCount, minutes]) => {
+    if (!isCollapsed || !minutes || Number(minutes) <= 0 || Number(dueCount) <= 0) {
+      resetReviewPulse()
+    }
+  }
+)
+
+onMounted(() => {
+  pulseCheckTimer = setInterval(() => {
+    const mins = Number(app.state.value?.settings.reviewPulseMinutes || 0)
+    if (
+      mins > 0 &&
+      app.collapsed.value &&
+      !app.walkman.active.value &&
+      app.dueReviewCount.value > 0 &&
+      Date.now() - lastStudyActivityAt >= mins * 60 * 1000
+    ) {
+      reviewPulseActive.value = true
+    } else if (!app.collapsed.value || mins <= 0 || app.dueReviewCount.value <= 0) {
+      reviewPulseActive.value = false
+    }
+  }, 30_000)
+})
+
+onUnmounted(() => {
+  if (pulseCheckTimer) {
+    clearInterval(pulseCheckTimer)
+    pulseCheckTimer = null
+  }
+})
+
 function collapseCard(): void {
   void window.api.setCollapsed(true)
 }
@@ -97,6 +172,9 @@ function onAppContextMenu(ev: MouseEvent): void {
       :show-phonetic="app.state.value.settings.capsuleShowPhonetic !== false"
       :show-meaning="app.state.value.settings.capsuleShowMeaning !== false"
       :show-progress="app.state.value.settings.capsuleShowProgress !== false"
+      :walkman-lyrics-bar="app.state.value.settings.walkmanLyricsBar !== false"
+      :due-review-count="app.dueReviewCount.value"
+      :review-pulse-active="reviewPulseActive"
       :opacity="app.state.value.settings.capsuleOpacity"
       :text-color="app.state.value.settings.capsuleTextColor"
       :walkman="app.walkman"
@@ -109,6 +187,7 @@ function onAppContextMenu(ev: MouseEvent): void {
         :skin="app.state.value.settings.skin"
         :word="app.currentWord.value"
         :detail="app.currentDetail.value"
+        :detail-loading="app.currentDetailLoading.value"
         :logged-in="!!app.state.value.session"
         :data-source="app.state.value.settings.dataSource"
         :book="app.state.value.book"
