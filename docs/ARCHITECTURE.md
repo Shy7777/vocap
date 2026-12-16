@@ -60,8 +60,8 @@
 - **目录物理隔离**：
   - `src/main/providers/types.ts`：定义统一 `VocabProvider` 接口与 `ProviderCapabilities` 能力位。
   - `src/main/providers/cloud/`：收口全部云端同步与解码模块（`sync.ts`、`bookLoader.ts`、`assets.ts`），与本地底座零耦合。
-  - `src/main/providers/local/`：纯本地离线底座（`localDb.ts` 基于 `node:sqlite` + WAL、`importer.ts` 多格式解析器、`openCatalog.ts` 社区开源词书按需拉取目录、`localSync.ts` WebDAV / 同步文件夹双向合并引擎、`localProvider.ts`），独立落盘在 `userData/local/vocap.db`，WebDAV 密码经 `safeStorage` 加密保存在 `webdav-secret.enc`（`0600`），并内置共享的零依赖 `src/shared/fsrs.ts`（FSRS-5 间隔重复引擎），主进程持久化计算与渲染层按钮实时预告复用同一套算法。
-- **辅助主进程服务**：`src/main/updateService.ts`（12 小时缓存静默检查 GitHub Releases）与 `src/main/pdfExport.ts`（使用 Electron 内置离屏 `BrowserWindow.webContents.printToPDF` 生成零依赖 A4 默写纸 PDF）。
+  - `src/main/providers/local/`：纯本地离线底座（`localDb.ts` 基于 `node:sqlite` + WAL 与离线形近易混词计算、`importer.ts` 多格式解析与 Anki `.apkg` 内嵌音频提取、`tatoebaService.ts` Tatoeba CC BY 双语例句与真人音频按需拉取、`openCatalog.ts` 社区开源词书按需拉取目录、`localSync.ts` WebDAV / 同步文件夹双向合并引擎、`localProvider.ts` 含后台静默例句预取），独立落盘在 `userData/local/vocap.db` 与 `userData/local/media/`，WebDAV 密码经 `safeStorage` 加密保存在 `webdav-secret.enc`（`0600`），并内置共享的零依赖 `src/shared/fsrs.ts`（FSRS-5 间隔重复引擎），主进程持久化计算与渲染层按钮实时预告复用同一套算法。
+- **辅助主进程服务**：`src/main/updateService.ts` + `src/main/macZipInstall.ts`（基于 `electron-updater` 的应用内自动更新，含国内加速节点测速、GitHub API 降级与 macOS `ditto` 原子自替换重启）与 `src/main/pdfExport.ts`（使用 Electron 内置离屏 `BrowserWindow.webContents.printToPDF` 生成零依赖 A4 默写纸 PDF）。
 - **数据隔离与跨底座复用**：云端与本地的词书、学习进度与每日统计完全隔离存储；AI 精讲（`userData/ai/`）与 TTS 音频缓存（`userData/cache/tts/`）天然跨底座共享。
 
 ## 7. 本地皮肤
