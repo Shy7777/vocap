@@ -517,6 +517,12 @@ export interface LearnedRecord {
   mark: WordMark | 'server'
   rd?: string
   st?: number
+  reviewedAt?: number
+  lt?: string
+  pr?: number
+  du?: number
+  ef?: number
+  zu?: string
   fsrs?: FsrsCardState
 }
 

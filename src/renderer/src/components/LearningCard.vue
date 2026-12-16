@@ -139,7 +139,7 @@ const phoneticButtons = computed(() => {
 const scopeLabel = computed(() => {
   if (props.queueScope === 'daily') {
     if (props.dailyCompleted) return `今日已完成 ${props.learnedToday}/${props.dailyTarget} ✓`
-    if (props.dataSource === 'local' && (props.dueReviewCount || 0) > 0) {
+    if ((props.dueReviewCount || 0) > 0) {
       if (props.learnedToday >= props.dailyTarget) {
         return `待复习 ${props.dueReviewCount}`
       }
