@@ -65,7 +65,7 @@ if (!gotSingleInstanceLock) {
   app.quit()
 }
 
-const CAPSULE_MIN_W = 210
+const CAPSULE_MIN_W = 104
 const CAPSULE_MAX_W = 640
 const CAPSULE_H = 46
 const EXPANDED_DEFAULT = { w: 420, h: 640 }
@@ -189,12 +189,47 @@ function createClient(): LexisClient {
 }
 
 function defaultAnchorBounds(size: { w: number; h: number }): Electron.Rectangle {
-  const wa = screen.getPrimaryDisplay().workArea
+  const display = screen.getPrimaryDisplay()
+  const wa = display.workArea
+  const b = display.bounds
+  // On macOS (especially multi-monitor or auto-hide Dock), workArea may omit the Dock
+  // at launch time when the Dock is currently on another screen. Reserve safe bottom
+  // clearance so the floating capsule never starts buried behind the Dock.
+  const bottomInset = Math.max(0, b.y + b.height - (wa.y + wa.height))
+  const bottomMargin =
+    process.platform === 'darwin' && bottomInset < 72 ? Math.max(MARGIN, 96 - bottomInset) : MARGIN
   return {
     x: Math.round(wa.x + wa.width - size.w - MARGIN),
-    y: Math.round(wa.y + wa.height - size.h - MARGIN),
+    y: Math.round(wa.y + wa.height - size.h - bottomMargin),
     width: size.w,
     height: size.h
+  }
+}
+
+function reclampWindowToWorkArea(): void {
+  if (!win || win.isDestroyed() || isDragging || animTimer) return
+  const size = collapsed ? collapsedSize() : expandedSize()
+  if (!customAnchor) {
+    applyWindowBounds(defaultAnchorBounds(size))
+    return
+  }
+  const [curX, curY] = win.getPosition()
+  const display = screen.getDisplayNearestPoint({
+    x: curX + Math.round(size.w / 2),
+    y: curY + Math.round(size.h / 2)
+  })
+  const wa = display.workArea
+  const clampedX = Math.max(wa.x + 8, Math.min(curX, wa.x + wa.width - size.w - 8))
+  const clampedY = Math.max(wa.y + 8, Math.min(curY, wa.y + wa.height - size.h - 8))
+  if (clampedX !== curX || clampedY !== curY) {
+    applyWindowBounds({ x: clampedX, y: clampedY, width: size.w, height: size.h })
+    const centerX = clampedX + size.w / 2
+    customAnchor = {
+      left: clampedX,
+      right: clampedX + size.w,
+      bottom: clampedY + size.h,
+      align: centerX < wa.x + wa.width / 2 ? 'left' : 'right'
+    }
   }
 }
 
@@ -1377,6 +1412,62 @@ function buildQuickMenuTemplate(includeQuit: boolean): Electron.MenuItemConstruc
         type: 'radio' as const,
         checked: store.settings.skin === id,
         click: () => send('select-skin', id)
+      }))
+    },
+    {
+      label: '胶囊显示内容',
+      submenu: [
+        {
+          label: '显示音标',
+          type: 'checkbox' as const,
+          checked: store.settings.capsuleShowPhonetic !== false,
+          click: () => {
+            const next = store.settings.capsuleShowPhonetic === false
+            const showMeaning = store.settings.capsuleShowMeaning !== false
+            send('patch-settings', {
+              capsuleShowPhonetic: next,
+              capsuleWordOnly: !next && !showMeaning
+            })
+          }
+        },
+        {
+          label: '显示中文释义',
+          type: 'checkbox' as const,
+          checked: store.settings.capsuleShowMeaning !== false,
+          click: () => {
+            const next = store.settings.capsuleShowMeaning === false
+            const showPhonetic = store.settings.capsuleShowPhonetic !== false
+            send('patch-settings', {
+              capsuleShowMeaning: next,
+              capsuleWordOnly: !showPhonetic && !next
+            })
+          }
+        },
+        {
+          label: '显示词书进度',
+          type: 'checkbox' as const,
+          checked: store.settings.capsuleShowProgress !== false,
+          click: () => {
+            send('patch-settings', {
+              capsuleShowProgress: store.settings.capsuleShowProgress === false
+            })
+          }
+        }
+      ]
+    },
+    {
+      label: '胶囊文字配色',
+      submenu: (
+        [
+          { id: 'auto', label: '自动（浅色低透明切亮白）' },
+          { id: 'light', label: '亮白字（适配深底）' },
+          { id: 'dark', label: '深黑字（适配白底）' }
+        ] as const
+      ).map(({ id, label }) => ({
+        label,
+        type: 'radio' as const,
+        checked: (store.settings.capsuleTextColor ?? 'auto') === id,
+        click: () => send('patch-settings', { capsuleTextColor: id })
       }))
     },
     {
@@ -2709,6 +2800,16 @@ app.whenReady().then(() => {
   createWindow()
   createTray()
   applySideEffects()
+
+  // Keep Vocap clear of the macOS Dock / taskbar when monitors or Dock placement change
+  screen.on('display-metrics-changed', (_ev, _display, changedMetrics) => {
+    if (changedMetrics.includes('workArea') || changedMetrics.includes('bounds')) {
+      reclampWindowToWorkArea()
+    }
+  })
+  screen.on('display-removed', () => {
+    reclampWindowToWorkArea()
+  })
 
   globalShortcut.register('CommandOrControl+Shift+L', () => {
     resetWindowPosition()

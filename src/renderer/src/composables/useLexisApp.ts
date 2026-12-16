@@ -423,25 +423,84 @@ export function useLexisApp() {
     showToast(`已加量 ${step} 个新词，继续加油！`, 'success')
   }
 
+  function normalizeMeaningText(raw: string): string {
+    return String(raw || '')
+      .toLowerCase()
+      .replace(/[（(][^）)]*[）)]/g, '')
+      .replace(/[\s，,；;、。.:：!！?？'"“”‘’\-—…/\\]+/g, '')
+      .trim()
+  }
+
+  function extractMeaningTokens(raw: string): string[] {
+    const stripped = String(raw || '')
+      .toLowerCase()
+      .replace(/[（(][^）)]*[）)]/g, '')
+    const parts = stripped
+      .split(/[；;，,、/]+/)
+      .map((s) => s.replace(/[\s。.:：!！?？'"“”‘’\-—…]+/g, '').trim())
+      .filter((s) => s.length >= 1)
+    return Array.from(new Set(parts))
+  }
+
   function buildQuizFor(w: WordItem): QuizState {
     const words = state.value?.words || []
     const detail = detailMap[w.id]
     const picks: Array<{ item: WordItem; isConfuse: boolean }> = []
     const usedIds = new Set<number>([w.id])
 
-    // 1. Prioritize real confusable words from decrypted zpk details
+    const targetPrimaryNorm = normalizeMeaningText(w.senses?.[0]?.i || '')
+    const usedPrimaryNorms = new Set<string>(targetPrimaryNorm ? [targetPrimaryNorm] : [])
+    const usedTokens = new Set<string>()
+    for (const s of w.senses || []) {
+      for (const tok of extractMeaningTokens(s.i)) {
+        usedTokens.add(tok)
+      }
+    }
+
+    const hasMeaningConflict = (item: WordItem, strict = true): boolean => {
+      const firstText = item.senses?.[0]?.i || ''
+      const firstNorm = normalizeMeaningText(firstText)
+      if (!firstNorm) return true
+      if (usedPrimaryNorms.has(firstNorm)) return true
+      if (!strict) return false
+      if (
+        targetPrimaryNorm &&
+        (item.senses || []).some((s) => normalizeMeaningText(s.i) === targetPrimaryNorm)
+      ) {
+        return true
+      }
+      const toks = extractMeaningTokens(firstText)
+      return toks.some((t) => usedTokens.has(t))
+    }
+
+    const acceptPick = (item: WordItem, isConfuse: boolean): void => {
+      usedIds.add(item.id)
+      const firstText = item.senses?.[0]?.i || ''
+      const firstNorm = normalizeMeaningText(firstText)
+      if (firstNorm) usedPrimaryNorms.add(firstNorm)
+      for (const tok of extractMeaningTokens(firstText)) {
+        usedTokens.add(tok)
+      }
+      picks.push({ item, isConfuse })
+    }
+
+    // 1. Prioritize real confusable words from decrypted zpk details (skipping identical/synonym meanings like I vs me)
     if (detail?.confuse?.length) {
       for (const cw of detail.confuse) {
         if (picks.length >= 3) break
         const candidate = wordByLower.value.get(cw.toLowerCase())
-        if (candidate && !usedIds.has(candidate.id) && candidate.senses?.length) {
-          usedIds.add(candidate.id)
-          picks.push({ item: candidate, isConfuse: true })
+        if (
+          candidate &&
+          !usedIds.has(candidate.id) &&
+          candidate.senses?.length &&
+          !hasMeaningConflict(candidate, true)
+        ) {
+          acceptPick(candidate, true)
         }
       }
     }
 
-    // 2. Fill remaining distractors preferring same POS, then random words
+    // 2. Fill remaining distractors preferring same POS, then random words, deduplicating meanings
     const targetPos = w.senses?.[0]?.p || ''
     const samePosPool = words.filter(
       (x) => !usedIds.has(x.id) && x.senses?.length && x.senses[0].p === targetPos
@@ -451,18 +510,30 @@ export function useLexisApp() {
     while (picks.length < 3 && samePosPool.length) {
       const r = Math.floor(Math.random() * samePosPool.length)
       const chosen = samePosPool.splice(r, 1)[0]
-      if (!usedIds.has(chosen.id)) {
-        usedIds.add(chosen.id)
-        picks.push({ item: chosen, isConfuse: false })
+      if (!usedIds.has(chosen.id) && !hasMeaningConflict(chosen, true)) {
+        acceptPick(chosen, false)
       }
     }
 
     while (picks.length < 3 && fallbackPool.length) {
       const r = Math.floor(Math.random() * fallbackPool.length)
       const chosen = fallbackPool.splice(r, 1)[0]
-      if (!usedIds.has(chosen.id)) {
-        usedIds.add(chosen.id)
-        picks.push({ item: chosen, isConfuse: false })
+      if (!usedIds.has(chosen.id) && !hasMeaningConflict(chosen, true)) {
+        acceptPick(chosen, false)
+      }
+    }
+
+    // 3. Last-resort fill for tiny decks (< 4 distinct meanings): avoid exact primary duplicates at minimum
+    if (picks.length < 3) {
+      const relaxedPool = words.filter(
+        (x) => !usedIds.has(x.id) && x.senses?.length && !hasMeaningConflict(x, false)
+      )
+      while (picks.length < 3 && relaxedPool.length) {
+        const r = Math.floor(Math.random() * relaxedPool.length)
+        const chosen = relaxedPool.splice(r, 1)[0]
+        if (!usedIds.has(chosen.id) && !hasMeaningConflict(chosen, false)) {
+          acceptPick(chosen, false)
+        }
       }
     }
 
@@ -1265,6 +1336,7 @@ export function useLexisApp() {
   let offWalkmanCmd: (() => void) | null = null
   let offOpenSettings: (() => void) | null = null
   let offSelectSkin: (() => void) | null = null
+  let offPatchSettings: (() => void) | null = null
   let offOpenAiLookup: (() => void) | null = null
 
   onMounted(async () => {
@@ -1303,6 +1375,9 @@ export function useLexisApp() {
     })
     offSelectSkin = window.api.onSelectSkin((skin) => {
       if (state.value?.settings.skin !== skin) void saveSettings({ skin })
+    })
+    offPatchSettings = window.api.onPatchSettings((partial) => {
+      if (partial && Object.keys(partial).length) void saveSettings(partial)
     })
 
     state.value = await window.api.getState()
@@ -1354,6 +1429,7 @@ export function useLexisApp() {
     offWalkmanCmd?.()
     offOpenSettings?.()
     offSelectSkin?.()
+    offPatchSettings?.()
     offOpenAiLookup?.()
     window.removeEventListener('keydown', handleKeydown)
     if (rotateTimer) clearInterval(rotateTimer)

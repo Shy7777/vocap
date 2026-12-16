@@ -717,18 +717,74 @@ onUnmounted(() => {
               />
             </div>
 
-            <div class="flex items-center justify-between px-3 py-2.5">
-              <div>
-                <div class="text-xs font-medium text-foreground">极简摸鱼模式（胶囊仅显英文）</div>
-                <div class="text-[10.5px] text-muted-foreground">
-                  收起态隐藏音标与中文释义，只展示轻量英文单词
+            <div class="space-y-2 px-3 py-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-xs font-medium text-foreground">悬浮胶囊显示内容</div>
+                  <div class="text-[10.5px] text-muted-foreground">
+                    可单独隐藏释义当微型回忆条，或全关极简摸鱼（右键浮窗也可切换）
+                  </div>
                 </div>
               </div>
-              <Switch
-                data-act="toggle-capsule-word-only"
-                :model-value="!!settings.capsuleWordOnly"
-                @update:model-value="(v) => emit('saveSettings', { capsuleWordOnly: !!v })"
-              />
+              <div class="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  data-act="toggle-capsule-phonetic"
+                  class="rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                  :class="
+                    settings.capsuleShowPhonetic !== false
+                      ? 'border-primary/50 bg-primary/15 text-primary'
+                      : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
+                  "
+                  @click="
+                    emit('saveSettings', {
+                      capsuleShowPhonetic: settings.capsuleShowPhonetic === false,
+                      capsuleWordOnly:
+                        settings.capsuleShowPhonetic !== false &&
+                        settings.capsuleShowMeaning === false
+                    })
+                  "
+                >
+                  {{ settings.capsuleShowPhonetic !== false ? '✓ 音标' : '音标' }}
+                </button>
+                <button
+                  type="button"
+                  data-act="toggle-capsule-meaning"
+                  class="rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                  :class="
+                    settings.capsuleShowMeaning !== false
+                      ? 'border-primary/50 bg-primary/15 text-primary'
+                      : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
+                  "
+                  @click="
+                    emit('saveSettings', {
+                      capsuleShowMeaning: settings.capsuleShowMeaning === false,
+                      capsuleWordOnly:
+                        settings.capsuleShowPhonetic === false &&
+                        settings.capsuleShowMeaning !== false
+                    })
+                  "
+                >
+                  {{ settings.capsuleShowMeaning !== false ? '✓ 中文释义' : '中文释义' }}
+                </button>
+                <button
+                  type="button"
+                  data-act="toggle-capsule-progress"
+                  class="rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                  :class="
+                    settings.capsuleShowProgress !== false
+                      ? 'border-primary/50 bg-primary/15 text-primary'
+                      : 'border-contrast/10 bg-surface text-muted-foreground hover:text-foreground'
+                  "
+                  @click="
+                    emit('saveSettings', {
+                      capsuleShowProgress: settings.capsuleShowProgress === false
+                    })
+                  "
+                >
+                  {{ settings.capsuleShowProgress !== false ? '✓ 词书进度' : '词书进度' }}
+                </button>
+              </div>
             </div>
 
             <div class="flex items-center justify-between px-3 py-2.5">

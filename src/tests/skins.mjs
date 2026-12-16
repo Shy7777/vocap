@@ -71,7 +71,7 @@ function checkSwitch(from, to) {
   assert.ok(report, result.stdout + result.stderr)
   assert.deepEqual(JSON.parse(report), {
     selected: to,
-    primary: to === 'dingtalk' ? '#0089ff' : to === 'light' ? '#d97706' : '#ff9f2e',
+    primary: to === 'dingtalk' ? '#0089ff' : to === 'light' ? '#5856d6' : '#ff9f0a',
     orientation: to === 'dingtalk' ? 'vertical' : 'horizontal'
   })
   const saved = JSON.parse(readFileSync(settings, 'utf8'))
