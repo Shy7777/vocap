@@ -770,6 +770,8 @@ export interface LexisApi {
   settingsOpen: (v: boolean) => void
   walkmanState: (active: boolean, playing: boolean) => void
   setDragging: (v: boolean) => void
+  startWindowDrag: () => void
+  stepWindowDrag: () => void
   fitCapsuleWidth: (width: number) => void
   getBounds: () => Promise<WindowBounds | null>
   moveWindow: (pos: { x: number; y: number }) => void

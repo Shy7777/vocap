@@ -3,17 +3,14 @@ import { onUnmounted } from 'vue'
 interface DragState {
   sx: number
   sy: number
-  wx: number | null
-  wy: number | null
   moved: boolean
-  lastX: number | null
-  lastY: number | null
   active: boolean
 }
 
 /**
  * Manual window dragging for frameless Electron headers without -webkit-app-region: drag,
- * keeping all header buttons/inputs/tabs 100% responsive and preventing fast-click stuck drags.
+ * keeping all header buttons/inputs/tabs 100% responsive and delegating screen-space math
+ * to main-process screen.getCursorScreenPoint() + fixed-size setBounds() for Windows DPI stability.
  */
 export function useWindowDrag() {
   let drag: DragState | null = null
@@ -33,17 +30,13 @@ export function useWindowDrag() {
       onDragEnd()
       return
     }
-    if (drag.wx === null || drag.wy === null) return
-    const dx = Math.round(ev.screenX - drag.sx)
-    const dy = Math.round(ev.screenY - drag.sy)
-    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 3) return
-    drag.moved = true
-    const nextX = drag.wx + dx
-    const nextY = drag.wy + dy
-    if (nextX === drag.lastX && nextY === drag.lastY) return
-    drag.lastX = nextX
-    drag.lastY = nextY
-    window.api.moveWindow({ x: nextX, y: nextY })
+    if (!drag.moved) {
+      const dx = Math.abs(ev.screenX - drag.sx)
+      const dy = Math.abs(ev.screenY - drag.sy)
+      if (dx + dy < 3) return
+      drag.moved = true
+    }
+    window.api.stepWindowDrag()
   }
 
   function onHeaderMouseDown(ev: MouseEvent): void {
@@ -58,31 +51,16 @@ export function useWindowDrag() {
     }
     onDragEnd()
 
-    const session: DragState = {
+    drag = {
       sx: ev.screenX,
       sy: ev.screenY,
-      wx: null,
-      wy: null,
       moved: false,
-      lastX: null,
-      lastY: null,
       active: true
     }
-    drag = session
-    window.api.setDragging(true)
+    window.api.startWindowDrag()
     window.addEventListener('mousemove', onDragMove)
     window.addEventListener('mouseup', onDragEnd)
     window.addEventListener('blur', onDragEnd)
-
-    void window.api.getBounds().then((b) => {
-      if (!session.active || drag !== session) return
-      if (!b) {
-        onDragEnd()
-        return
-      }
-      session.wx = b.x
-      session.wy = b.y
-    })
   }
 
   onUnmounted(() => {

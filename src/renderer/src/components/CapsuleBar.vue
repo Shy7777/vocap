@@ -172,10 +172,6 @@ onMounted(() => {
 interface DragSession {
   sx: number
   sy: number
-  wx: number | null
-  wy: number | null
-  lastX: number | null
-  lastY: number | null
   moved: boolean
   active: boolean
 }
@@ -202,32 +198,17 @@ function onMouseDown(ev: MouseEvent): void {
   ev.preventDefault()
   onDragAbort()
 
-  const session: DragSession = {
+  drag = {
     sx: ev.screenX,
     sy: ev.screenY,
-    wx: null,
-    wy: null,
-    lastX: null,
-    lastY: null,
     moved: false,
     active: true
   }
-  drag = session
-  window.api.setDragging(true)
-  // Attach listeners synchronously BEFORE awaiting IPC so fast clicks / trackpad taps never miss mouseup
+  window.api.startWindowDrag()
+  // Attach listeners synchronously so fast clicks / trackpad taps never miss mouseup
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', onMouseUp)
   window.addEventListener('blur', onDragAbort)
-
-  void window.api.getBounds().then((b) => {
-    if (!session.active || drag !== session) return
-    if (!b) {
-      onDragAbort()
-      return
-    }
-    session.wx = b.x
-    session.wy = b.y
-  })
 }
 
 function onMouseMove(ev: MouseEvent): void {
@@ -236,20 +217,13 @@ function onMouseMove(ev: MouseEvent): void {
     onDragAbort()
     return
   }
-  if (drag.wx === null || drag.wy === null) return
-  const dx = Math.round(ev.screenX - drag.sx)
-  const dy = Math.round(ev.screenY - drag.sy)
-  if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) {
+  if (!drag.moved) {
+    const dx = Math.abs(ev.screenX - drag.sx)
+    const dy = Math.abs(ev.screenY - drag.sy)
+    if (dx + dy <= 4) return
     drag.moved = true
   }
-  if (drag.moved) {
-    const nextX = drag.wx + dx
-    const nextY = drag.wy + dy
-    if (nextX === drag.lastX && nextY === drag.lastY) return
-    drag.lastX = nextX
-    drag.lastY = nextY
-    window.api.moveWindow({ x: nextX, y: nextY })
-  }
+  window.api.stepWindowDrag()
 }
 
 function onMouseUp(): void {
