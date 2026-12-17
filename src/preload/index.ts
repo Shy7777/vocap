@@ -59,6 +59,8 @@ const api: LexisApi = {
   walkmanState: (active: boolean, playing: boolean) =>
     ipcRenderer.send('walkman-state', { active, playing }),
   setDragging: (v: boolean) => ipcRenderer.send('set-dragging', v),
+  startWindowDrag: () => ipcRenderer.send('window-drag-start'),
+  stepWindowDrag: () => ipcRenderer.send('window-drag-step'),
   fitCapsuleWidth: (width: number) => ipcRenderer.send('fit-capsule-width', width),
   getBounds: () => ipcRenderer.invoke('get-bounds'),
   moveWindow: (pos: { x: number; y: number }) => ipcRenderer.send('move-window', pos),

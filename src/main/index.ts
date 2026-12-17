@@ -84,6 +84,7 @@ const EXPANDED_MAX_H = 980
 const MARGIN = 18
 
 let capsuleWidth = 360
+let lastAppliedCapsuleWidth = 360
 const collapsedSize = (): { w: number; h: number } => ({ w: capsuleWidth, h: CAPSULE_H })
 
 function clampExpandedSize(
@@ -139,6 +140,14 @@ let walkmanPlaying = false
 let isDragging = false
 let lastMovedX: number | null = null
 let lastMovedY: number | null = null
+let dragSession: {
+  cursorX: number
+  cursorY: number
+  winX: number
+  winY: number
+  width: number
+  height: number
+} | null = null
 let registeredBossKey: string | null = null
 let registeredAiLookupKey: string | null = null
 let registeredWalkmanHotkeys: string[] = []
@@ -361,6 +370,21 @@ function setIgnoreMouse(ignore: boolean): void {
   }
 }
 
+function updateCustomAnchor(x: number, y: number, width: number, height: number): void {
+  const display = screen.getDisplayNearestPoint({
+    x: x + Math.round(width / 2),
+    y: y + Math.round(height / 2)
+  })
+  const wa = display.workArea
+  const centerX = x + width / 2
+  customAnchor = {
+    left: x,
+    right: x + width,
+    bottom: y + height,
+    align: centerX < wa.x + wa.width / 2 ? 'left' : 'right'
+  }
+}
+
 function applyWindowBounds(rect: Electron.Rectangle): void {
   if (!win || win.isDestroyed()) return
   const target: Electron.Rectangle = {
@@ -371,17 +395,12 @@ function applyWindowBounds(rect: Electron.Rectangle): void {
   }
   lastMovedX = null
   lastMovedY = null
-  if (process.platform === 'win32') {
-    const wasResizable = win.isResizable()
-    if (!wasResizable) win.setResizable(true)
-    win.setMinimumSize(1, 1)
-    win.setMaximumSize(0, 0)
-    win.setBounds(target, false)
-    win.setMinimumSize(target.width, target.height)
-    win.setMaximumSize(target.width, target.height)
-    if (!wasResizable) win.setResizable(false)
-  } else {
-    win.setBounds(target, false)
+  // Keep resizable=false permanently: in Electron's NativeWindowViews::SetBounds,
+  // !CanResize() updates min/max constraints directly to target.size() before calling
+  // widget()->SetBounds, whereas toggling setResizable(false) re-reads DPI-rounded GetSize().
+  win.setBounds(target, false)
+  if (collapsed) {
+    lastAppliedCapsuleWidth = target.width
   }
 }
 
@@ -424,12 +443,6 @@ function animateTo(expandedTarget: boolean): void {
   const fromSize = expandedTarget ? collapsedSize() : expSize
   const from = { x: fromX, y: fromY, width: fromSize.w, height: fromSize.h }
   const to = targetBounds(expandedTarget ? expSize : collapsedSize())
-  const isWin = process.platform === 'win32'
-  if (isWin) {
-    win.setResizable(true)
-    win.setMinimumSize(1, 1)
-    win.setMaximumSize(0, 0)
-  }
   lastMovedX = null
   lastMovedY = null
   const steps = 10
@@ -450,10 +463,8 @@ function animateTo(expandedTarget: boolean): void {
       animTimer = setTimeout(tick, 12)
     } else {
       animTimer = null
-      if (isWin) {
-        win.setMinimumSize(to.width, to.height)
-        win.setMaximumSize(to.width, to.height)
-        win.setResizable(false)
+      if (!expandedTarget) {
+        lastAppliedCapsuleWidth = to.width
       }
       // Snap to the latest measured capsuleWidth reported during the collapse animation
       if (!expandedTarget && collapsed) {
@@ -1986,22 +1997,50 @@ function registerIpc(): void {
     walkmanPlaying = !!st?.playing
     updateTrayMenu()
   })
-  let winResizeUnlocked = false
-  const lockWinSizeIfNeeded = (): void => {
-    if (process.platform !== 'win32' || !winResizeUnlocked || !win || win.isDestroyed()) return
-    const sz = collapsed ? collapsedSize() : expandedSize()
-    win.setMinimumSize(sz.w, sz.h)
-    win.setMaximumSize(sz.w, sz.h)
-    win.setResizable(false)
-    winResizeUnlocked = false
-  }
   ipcMain.on('set-dragging', (_e, v: boolean) => {
     isDragging = !!v
     if (!isDragging) {
+      dragSession = null
       lastMovedX = null
       lastMovedY = null
-      lockWinSizeIfNeeded()
     }
+  })
+  ipcMain.on('window-drag-start', () => {
+    isDragging = true
+    lastMovedX = null
+    lastMovedY = null
+    if (!win || win.isDestroyed()) {
+      dragSession = null
+      return
+    }
+    const cursor = screen.getCursorScreenPoint()
+    const [winX, winY] = win.getPosition()
+    const size = collapsed ? collapsedSize() : expandedSize()
+    dragSession = {
+      cursorX: cursor.x,
+      cursorY: cursor.y,
+      winX,
+      winY,
+      width: size.w,
+      height: size.h
+    }
+  })
+  ipcMain.on('window-drag-step', () => {
+    if (!win || win.isDestroyed() || !dragSession) return
+    const cursor = screen.getCursorScreenPoint()
+    const nextX = Math.round(dragSession.winX + (cursor.x - dragSession.cursorX))
+    const nextY = Math.round(dragSession.winY + (cursor.y - dragSession.cursorY))
+    if (!Number.isFinite(nextX) || !Number.isFinite(nextY)) return
+    if (lastMovedX === nextX && lastMovedY === nextY) return
+    lastMovedX = nextX
+    lastMovedY = nextY
+    const { width, height } = dragSession
+    // Never use win.setPosition(): Electron's NativeWindow::SetPosition internally calls
+    // SetBounds(gfx::Rect(pos, GetSize())), which feeds Windows fractional-DPI (125%/150%/175%)
+    // rounded GetSize() back into SetBounds and inflates the window on every mousemove.
+    // Always pass our canonical JS-tracked logical size via setBounds().
+    win.setBounds({ x: nextX, y: nextY, width, height }, false)
+    updateCustomAnchor(nextX, nextY, width, height)
   })
   ipcMain.on('fit-capsule-width', (_e, rawWidth: number) => {
     const nextW = Math.max(
@@ -2011,8 +2050,7 @@ function registerIpc(): void {
     const widthChanged = Math.abs(nextW - capsuleWidth) >= 2
     capsuleWidth = nextW
     if (!win || win.isDestroyed() || !collapsed || isDragging || animTimer) return
-    const curW = win.getBounds().width
-    if (!widthChanged && Math.abs(curW - nextW) < 2) return
+    if (!widthChanged && Math.abs(lastAppliedCapsuleWidth - nextW) < 2) return
     applyCapsuleWidthBounds()
   })
   ipcMain.handle('get-bounds', () => {
@@ -2050,29 +2088,16 @@ function registerIpc(): void {
         height: clampedSize.h
       }
 
-      if (process.platform === 'win32' && !winResizeUnlocked) {
-        win.setResizable(true)
-        win.setMinimumSize(EXPANDED_MIN_W, EXPANDED_MIN_H)
-        win.setMaximumSize(0, 0)
-        winResizeUnlocked = true
-      }
       lastMovedX = null
       lastMovedY = null
       win.setBounds(target, false)
 
       store.settings.cardWidth = target.width
       store.settings.cardHeight = target.height
-      const centerX = target.x + target.width / 2
-      customAnchor = {
-        left: target.x,
-        right: target.x + target.width,
-        bottom: target.y + target.height,
-        align: centerX < wa.x + wa.width / 2 ? 'left' : 'right'
-      }
+      updateCustomAnchor(target.x, target.y, target.width, target.height)
 
       if (persist) {
         store.saveSettings()
-        lockWinSizeIfNeeded()
       }
     }
   )
@@ -2085,23 +2110,9 @@ function registerIpc(): void {
     lastMovedX = nextX
     lastMovedY = nextY
 
-    // Use setPosition (SWP_NOSIZE on Win32) instead of setBounds(cur.width, cur.height)
-    // to prevent Windows fractional-DPI (125%/150%) getBounds/setBounds runaway window inflation.
-    win.setPosition(nextX, nextY, false)
-
     const size = collapsed ? collapsedSize() : expandedSize()
-    const display = screen.getDisplayNearestPoint({
-      x: nextX + Math.round(size.w / 2),
-      y: nextY + Math.round(size.h / 2)
-    })
-    const wa = display.workArea
-    const centerX = nextX + size.w / 2
-    customAnchor = {
-      left: nextX,
-      right: nextX + size.w,
-      bottom: nextY + size.h,
-      align: centerX < wa.x + wa.width / 2 ? 'left' : 'right'
-    }
+    win.setBounds({ x: nextX, y: nextY, width: size.w, height: size.h }, false)
+    updateCustomAnchor(nextX, nextY, size.w, size.h)
   })
 
   ipcMain.handle('mark', (_e, { id, word, mark }: { id: number; word: string; mark: WordMark }) => {
