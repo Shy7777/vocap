@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
-import { BookmarkCheck, BookmarkPlus, Volume2, X } from '@lucide/vue'
+import { computed, inject, ref, watch, type ComputedRef } from 'vue'
+import { BookmarkCheck, BookmarkPlus, Cloud, Volume2, X } from '@lucide/vue'
 import type { AccentType, DictLookupResult, DictLookupSource } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import { Card } from '@renderer/components/ui/card'
@@ -23,14 +23,25 @@ const SOURCE_LABELS: Record<DictLookupSource, string> = {
   youdao: '有道词典'
 }
 
+const cloudSignedIn = inject<ComputedRef<boolean>>(
+  'cloudSignedIn',
+  computed(() => false)
+)
+
 const saving = ref(false)
 const savedState = ref<'idle' | 'added' | 'exists'>('idle')
+const cloudSaving = ref(false)
+const cloudSavedState = ref<'idle' | 'added' | 'exists' | 'error'>('idle')
+const cloudErrorMsg = ref('')
 
 watch(
   () => props.lookedUp?.query,
   () => {
     savedState.value = 'idle'
     saving.value = false
+    cloudSavedState.value = 'idle'
+    cloudSaving.value = false
+    cloudErrorMsg.value = ''
   }
 )
 
@@ -49,6 +60,23 @@ async function addToLocalNotebook(): Promise<void> {
     }
   } finally {
     saving.value = false
+  }
+}
+
+async function addToCloudNotebook(): Promise<void> {
+  if (!props.lookedUp || cloudSaving.value) return
+  cloudSaving.value = true
+  cloudErrorMsg.value = ''
+  try {
+    const res = await window.api.cloudAddNewWord(props.lookedUp.word || props.lookedUp.query)
+    if (res.ok) {
+      cloudSavedState.value = res.alreadyExists ? 'exists' : 'added'
+    } else {
+      cloudSavedState.value = 'error'
+      cloudErrorMsg.value = res.error || '加入失败'
+    }
+  } finally {
+    cloudSaving.value = false
   }
 }
 </script>
@@ -93,6 +121,43 @@ async function addToLocalNotebook(): Promise<void> {
           >
             {{ SOURCE_LABELS[lookedUp.source] }}
           </span>
+          <button
+            v-if="cloudSignedIn"
+            type="button"
+            data-act="popover-add-cloud-word"
+            :disabled="cloudSaving || cloudSavedState === 'added' || cloudSavedState === 'exists'"
+            class="inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer disabled:cursor-default"
+            :class="
+              cloudSavedState === 'added' || cloudSavedState === 'exists'
+                ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                : cloudSavedState === 'error'
+                  ? 'border-rose-400/40 bg-rose-500/15 text-rose-300'
+                  : 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/20'
+            "
+            :title="cloudErrorMsg || '同步加入云端默认生词本'"
+            @click="addToCloudNotebook"
+          >
+            <BookmarkCheck
+              v-if="cloudSavedState === 'added' || cloudSavedState === 'exists'"
+              class="h-2.5 w-2.5"
+            />
+            <Cloud v-else class="h-2.5 w-2.5" />
+            <span>{{
+              cloudSaving
+                ? '同步中…'
+                : cloudSavedState === 'added'
+                  ? '已入云本'
+                  : cloudSavedState === 'exists'
+                    ? '已在云本'
+                    : cloudSavedState === 'error'
+                      ? cloudErrorMsg.includes('写回')
+                        ? '写回已关'
+                        : cloudErrorMsg.includes('未收录')
+                          ? '云本未收录'
+                          : '同步失败'
+                      : '云生词本'
+            }}</span>
+          </button>
           <button
             type="button"
             data-act="popover-add-local-word"

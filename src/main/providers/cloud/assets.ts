@@ -7,6 +7,7 @@ import type {
   BookMeta,
   CacheStats,
   ChapterItem,
+  CloudNewWordEntry,
   DictLookupResult,
   WordDetail,
   WordItem,
@@ -210,8 +211,53 @@ export class VocapAssets {
     }
   }
 
+  loadVirtualWordbook(
+    meta: { bookId: number; code: string; name: string },
+    entries: CloudNewWordEntry[]
+  ): void {
+    const sorted = [...entries]
+      .filter((e) => Number.isFinite(e.wi) && e.wi > 0 && e.wd)
+      .sort((a, b) => (b.ut || '').localeCompare(a.ut || '') || b.wi - a.wi)
+    const words: WordItem[] = sorted.map((entry, idx) => ({
+      id: entry.wi,
+      w: entry.wd,
+      seq: idx + 1,
+      zpk: entry.zu || '',
+      us: '',
+      uk: '',
+      senses: [],
+      root: null,
+      syn: [],
+      fam: []
+    }))
+    const groupSize = 20
+    const chapters: ChapterItem[] = []
+    for (let i = 0; i < words.length; i += groupSize) {
+      const slice = words.slice(i, i + groupSize)
+      const idx = Math.floor(i / groupSize) + 1
+      chapters.push({
+        id: idx,
+        name: `第 ${idx} 组（${i + 1}-${i + slice.length}）`,
+        words: slice.map((w) => w.id)
+      })
+    }
+    this.applyBook({
+      meta: {
+        book: meta.code,
+        name: meta.name || '生词本',
+        bookId: meta.bookId,
+        count: words.length,
+        hasNativeChapters: false
+      },
+      words,
+      chapters,
+      hasNativeChapters: false,
+      mainWordMap: {}
+    })
+  }
+
   hasLoadedBook(): boolean {
-    return this.activeBook.words.length > 0
+    return this.activeBook.words.length > 0 || this.activeBook.meta.book === 'V3_NEW_WORD'
   }
 
   clearActiveBook(): void {

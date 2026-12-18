@@ -80,6 +80,7 @@ const api: LexisApi = {
   getWordbooks: () => ipcRenderer.invoke('get-wordbooks'),
   switchWordbook: (book: { id: number; code: string; name: string; version?: number }) =>
     ipcRenderer.invoke('switch-wordbook', book),
+  cloudAddNewWord: (word: string) => ipcRenderer.invoke('cloud-add-new-word', word),
   prefetchWords: (ids: number[]) => ipcRenderer.send('prefetch-words', ids),
   // AI Local Enhancement Layer (BYOK)
   aiGetStatus: () => ipcRenderer.invoke('ai-get-status'),

@@ -22,6 +22,7 @@ import type {
   AccentType,
   AppState,
   CalendarDay,
+  CloudNewWordEntry,
   DashboardData,
   DataSourceMode,
   LearnedRecord,
@@ -47,7 +48,7 @@ import { registerAiIpc } from './aiIpc'
 import { VocapTtsService } from './ttsService'
 import { registerTtsIpc } from './ttsIpc'
 import { buildOverviewExport } from './overview-export'
-import { GeneralDictService } from './dictService'
+import { buildLookupCandidates, cleanLookupQuery, GeneralDictService } from './dictService'
 import {
   checkGitHubUpdate,
   downloadAppUpdate,
@@ -751,12 +752,13 @@ async function fetchAllProcessDiff(): Promise<{
 
 function applyLearnedDiff(diff: Array<Record<string, unknown>>, syncTime?: string): number {
   const bookId = String(store.progress.bookId || '')
+  const isNewWordBook = store.progress.bookCode === 'V3_NEW_WORD'
   let applied = 0
   for (const d of diff) {
     const st = Number(d.st)
     const wi = d.wi
     const bi = d.bi
-    if (st >= 3 && wi && (!bi || !bookId || String(bi) === bookId)) {
+    if (st >= 3 && wi && (isNewWordBook || !bi || !bookId || String(bi) === bookId)) {
       const key = String(wi)
       const lt = typeof d.lt === 'string' && /^\d{14}$/.test(d.lt) ? d.lt : undefined
       const utMs = parseServerTime(d.ut, d.lt)
@@ -777,10 +779,12 @@ function applyLearnedDiff(diff: Array<Record<string, unknown>>, syncTime?: strin
       const at = lt ? firstAt : prev && prev.at > 0 ? Math.min(prev.at, firstAt) : firstAt
       const reviewedAt =
         utMs > at || (pr ?? 0) > 0 ? Math.max(prev?.reviewedAt || 0, utMs) : prev?.reviewedAt
+      const resolvedMark: LearnedRecord['mark'] =
+        st === 9 ? 'known' : !prev || prev.mark === 'server' ? 'server' : prev.mark
       const merged: LearnedRecord = {
         ...(prev || {}),
         at,
-        mark: !prev || prev.mark === 'server' ? 'server' : prev.mark,
+        mark: resolvedMark,
         rd: serverIsNewer ? (rd ?? prev?.rd) : (prev?.rd ?? rd),
         st
       }
@@ -804,14 +808,193 @@ function applyLearnedDiff(diff: Array<Record<string, unknown>>, syncTime?: strin
   return applied
 }
 
+function applyNewWordsDiff(
+  diff: Array<Record<string, unknown>>,
+  syncTime?: string,
+  replaceAll = false
+): number {
+  const prevCloud = store.progress.cloudNewWords || {}
+  const prevKeys = new Set(Object.keys(prevCloud))
+  const latestByKey = new Map<
+    string,
+    { entry: CloudNewWordEntry; oc: number; ts: number; seq: number }
+  >()
+
+  if (!replaceAll) {
+    for (const [key, entry] of Object.entries(prevCloud)) {
+      latestByKey.set(key, {
+        entry,
+        oc: 1,
+        ts: parseServerTime(entry.ut),
+        seq: -1
+      })
+    }
+  }
+
+  let seq = 0
+  for (const d of diff) {
+    const wi = Number(d.wi)
+    if (!Number.isFinite(wi) || wi <= 0) continue
+    const key = String(wi)
+    const wd = typeof d.wd === 'string' ? d.wd.trim() : ''
+    const zu = typeof d.zu === 'string' ? d.zu.trim() : ''
+    const ut = typeof d.ut === 'string' ? d.ut.trim() : ''
+    const oc = Number(d.oc)
+    const ts = ut ? parseServerTime(ut) : 0
+    const cur = latestByKey.get(key)
+    if (!cur || ts > cur.ts || (ts === cur.ts && seq >= cur.seq)) {
+      latestByKey.set(key, {
+        entry: {
+          wi,
+          wd: wd || cur?.entry.wd || '',
+          zu: zu || cur?.entry.zu || '',
+          ut: ut || cur?.entry.ut || ''
+        },
+        oc: Number.isFinite(oc) ? oc : 1,
+        ts,
+        seq
+      })
+    }
+    seq += 1
+  }
+
+  const nextCloud: Record<string, CloudNewWordEntry> = {}
+  const deletedKeys = new Set<string>()
+  for (const [key, item] of latestByKey.entries()) {
+    if (item.oc === 3) {
+      deletedKeys.add(key)
+    } else if (item.entry.wd) {
+      nextCloud[key] = item.entry
+    }
+  }
+
+  store.progress.cloudNewWords = nextCloud
+  for (const key of Object.keys(nextCloud)) {
+    store.progress.favs[key] = true
+  }
+  for (const key of deletedKeys) {
+    delete store.progress.favs[key]
+  }
+  if (replaceAll) {
+    for (const key of prevKeys) {
+      if (!nextCloud[key]) {
+        delete store.progress.favs[key]
+      }
+    }
+  }
+  if (syncTime) {
+    store.progress.cloudNewWordsSyncTime = syncTime
+  }
+  store.saveProgress()
+  return Object.keys(nextCloud).length
+}
+
+function reloadVirtualNewWordBook(): void {
+  assets.loadVirtualWordbook(
+    {
+      bookId: store.progress.bookId || 0,
+      code: 'V3_NEW_WORD',
+      name: store.progress.bookName || '生词本'
+    },
+    Object.values(store.progress.cloudNewWords || {})
+  )
+}
+
+async function ensureNewWordZpks(): Promise<void> {
+  const map = store.progress.cloudNewWords || {}
+  const missing = Object.values(map).filter((e) => !e.zu && e.wd)
+  if (!missing.length) return
+  try {
+    const c = createClient()
+    let updated = false
+    for (let i = 0; i < missing.length; i += 40) {
+      const batch = missing.slice(i, i + 40)
+      const r = await c.zpksByWords(batch.map((e) => e.wd.toLowerCase()))
+      if (r.rc !== 200 || !r.zpks.length) continue
+      const byWord = new Map<string, string>()
+      for (const z of r.zpks) {
+        if (z.word && z.zpk) byWord.set(z.word.toLowerCase(), z.zpk)
+      }
+      for (const item of batch) {
+        const zpk = byWord.get(item.wd.toLowerCase())
+        if (zpk && map[String(item.wi)]) {
+          map[String(item.wi)].zu = zpk
+          updated = true
+        }
+      }
+    }
+    if (updated) {
+      store.saveProgress()
+    }
+  } catch {
+    // non-fatal
+  }
+}
+
+async function pullNewWords(full = true): Promise<{ ok: boolean; count: number }> {
+  if (!store.session) {
+    return { ok: false, count: Object.keys(store.progress.cloudNewWords || {}).length }
+  }
+  try {
+    const c = createClient()
+    const r = await c.pullNewWords(
+      store.progress.bookCode || '',
+      full ? '1999-01-01 01:01:01' : store.progress.cloudNewWordsSyncTime
+    )
+    if (r.rc !== 200 || !r.body || !Array.isArray(r.body.diff)) {
+      return { ok: false, count: Object.keys(store.progress.cloudNewWords || {}).length }
+    }
+    const count = applyNewWordsDiff(
+      r.body.diff,
+      typeof r.body.sync_time === 'string' ? r.body.sync_time : undefined,
+      full
+    )
+    if (store.progress.bookCode === 'V3_NEW_WORD') {
+      await ensureNewWordZpks()
+      reloadVirtualNewWordBook()
+      prefetchActiveQueue(16)
+    }
+    return { ok: true, count }
+  } catch {
+    return { ok: false, count: Object.keys(store.progress.cloudNewWords || {}).length }
+  }
+}
+
 async function switchToWordbook(
   meta: { id: number; code: string; name: string; version?: number },
   syncCloud = true,
   preloadedProcess?: { diff: Array<Record<string, unknown>>; syncTime?: string }
 ): Promise<{ ok: boolean; error?: string; state?: AppState }> {
-  if (!meta.code || meta.code === 'V3_NEW_WORD') {
-    return { ok: false, error: '生词本不支持按词书包切换' }
+  if (!meta.code) {
+    return { ok: false, error: '无效的词书代码' }
   }
+
+  if (meta.code === 'V3_NEW_WORD') {
+    if (!store.session) {
+      return { ok: false, error: '请先登录云端账号后再切换生词本' }
+    }
+    store.progress.bookId = meta.id || 0
+    store.progress.bookCode = 'V3_NEW_WORD'
+    store.progress.bookName = meta.name || '生词本'
+    store.progress.bookVersion = 1
+    store.saveProgress()
+
+    await pullNewWords(true)
+    await ensureNewWordZpks()
+    reloadVirtualNewWordBook()
+
+    if (preloadedProcess && preloadedProcess.diff.length > 0) {
+      applyLearnedDiff(preloadedProcess.diff, preloadedProcess.syncTime)
+    } else {
+      await pullLearned()
+    }
+
+    prefetchActiveQueue(16)
+    const st = buildState()
+    send('init', st)
+    return { ok: true, state: st }
+  }
+
   const r = await assets.ensureBook({
     bookId: meta.id,
     code: meta.code,
@@ -857,8 +1040,25 @@ async function syncAccountActiveBook(forceRedetect = false): Promise<void> {
     try {
       const [{ books, studiedCodes, customCodes }, proc] = await Promise.all([
         fetchCatalogWithOrder(),
-        fetchAllProcessDiff()
+        fetchAllProcessDiff(),
+        pullNewWords(true)
       ])
+
+      if (!forceRedetect && store.progress.bookCode === 'V3_NEW_WORD') {
+        const nwBook = books.find((b) => b.code === 'V3_NEW_WORD')
+        await switchToWordbook(
+          {
+            id: nwBook?.id ?? store.progress.bookId ?? 0,
+            code: 'V3_NEW_WORD',
+            name: nwBook?.name || store.progress.bookName || '生词本',
+            version: 1
+          },
+          false,
+          proc
+        )
+        return
+      }
+
       const downloadable = books.filter(isDownloadableBook)
       if (!downloadable.length) return
 
@@ -1029,31 +1229,54 @@ async function pullPlan(
   }
 }
 
-async function pushWord(wordId: number, word: string, zuOverride?: string): Promise<void> {
-  if (!store.session || !store.settings.cloudWriteSync || !store.progress.bookCode) return
+async function pushNewWordChange(
+  wordId: number,
+  word: string,
+  add: boolean,
+  zuOverride?: string
+): Promise<boolean> {
+  if (!store.session || !store.settings.cloudWriteSync) return false
   try {
     const c = createClient()
     const ut = fmtDateTime(new Date(), false)
     const zu =
       zuOverride ||
       assets?.getWord(wordId)?.zpk ||
+      store.progress.cloudNewWords?.[String(wordId)]?.zu ||
       `0_${wordId}_139_${Math.floor(Date.now() / 1000)}`
-    const rec = [
-      {
-        wd: word,
-        wi: wordId,
-        zu,
-        oc: '1',
-        ut
-      }
+    const rec: Array<Record<string, unknown>> = [
+      add
+        ? {
+            wd: word,
+            wi: wordId,
+            zu,
+            oc: '1',
+            ut
+          }
+        : {
+            wd: word,
+            wi: wordId,
+            zu,
+            oc: '3',
+            se: '*',
+            ut
+          }
     ]
-    const r = await c.uploadNewWords(rec, store.progress.bookCode, store.progress.lastSync)
-    if (r.rc === 200 && typeof r.body?.sync_time === 'string') {
-      store.progress.lastSync = r.body.sync_time
-      store.saveProgress()
+    const r = await c.uploadNewWords(
+      rec,
+      store.progress.bookCode || '',
+      store.progress.cloudNewWordsSyncTime
+    )
+    if (r.rc === 200) {
+      if (typeof r.body?.sync_time === 'string') {
+        store.progress.cloudNewWordsSyncTime = r.body.sync_time
+        store.saveProgress()
+      }
+      return true
     }
+    return false
   } catch {
-    // non-fatal sync error
+    return false
   }
 }
 
@@ -1066,6 +1289,7 @@ function buildCloudProcessUpdate(
   record: LearnedRecord
   payload: Record<string, unknown>
   days: number
+  intervalLabel: string
   isReview: boolean
 } {
   const now = new Date()
@@ -1074,6 +1298,43 @@ function buildCloudProcessUpdate(
   const ut = fmtDateTime(now, false)
   const lt = isReview ? prev?.lt || fmtDateTime(new Date(prev!.at), true) : fmtDateTime(now, true)
   const zu = prev?.zu || assets?.getWord(wordId)?.zpk || `0_${wordId}_1_${Math.floor(nowMs / 1000)}`
+
+  if (mark === 'known') {
+    const record: LearnedRecord = {
+      ...(prev || {}),
+      at: isReview ? prev!.at : nowMs,
+      mark: 'known',
+      rd: '20990101',
+      st: 9,
+      lt,
+      pr: 0,
+      du: 0,
+      ef: 0,
+      zu,
+      ...(isReview ? { reviewedAt: nowMs } : {})
+    }
+    const payload: Record<string, unknown> = {
+      ut,
+      wd: word,
+      st: 9,
+      rd: '20990101',
+      pr: 0,
+      du: 0,
+      ef: '0.00',
+      cf: 0,
+      wi: wordId,
+      zu,
+      lt,
+      tp: 10701,
+      dh: '',
+      rh: '',
+      ah: '',
+      ft: 0,
+      bt: 0,
+      bi: store.progress.bookId || store.plan?.mainbook_id || 0
+    }
+    return { record, payload, days: 0, intervalLabel: '标熟', isReview }
+  }
 
   const prevPr = prev?.pr ?? 0
   const prevDu = prev?.du && prev.du > 0 ? prev.du : 1
@@ -1089,13 +1350,11 @@ function buildCloudProcessUpdate(
 
   if (isReview) {
     nextPr = prevPr + 1
-    nextEf = Math.min(mark === 'known' ? 3.0 : 2.8, Math.round((prevEf + 0.15) * 100) / 100)
+    nextEf = Math.min(2.8, Math.round((prevEf + 0.15) * 100) / 100)
     days =
-      mark === 'known'
-        ? Math.min(180, Math.max(7, Math.round(Math.max(prevDu, 4) * nextEf)))
-        : prevPr === 0
-          ? Math.max(4, Math.round(prevDu * nextEf))
-          : Math.min(180, Math.max(prevDu + 1, Math.round(prevDu * nextEf)))
+      prevPr === 0
+        ? Math.max(4, Math.round(prevDu * nextEf))
+        : Math.min(180, Math.max(prevDu + 1, Math.round(prevDu * nextEf)))
     tp = 10002
     dh = '0,20+1'
     rh = '0A'
@@ -1144,7 +1403,7 @@ function buildCloudProcessUpdate(
     bt: 0,
     bi: store.progress.bookId || store.plan?.mainbook_id || 0
   }
-  return { record, payload, days, isReview }
+  return { record, payload, days, intervalLabel: `${days}天`, isReview }
 }
 
 async function pushProcess(payload: Record<string, unknown>): Promise<void> {
@@ -2123,13 +2382,17 @@ function registerIpc(): void {
     const prev = store.progress.learned[key]
     store.progress.marks[key] = mark
     if (mark === 'known' || mark === 'familiar') {
-      const { record, payload, days, isReview } = buildCloudProcessUpdate(id, word, mark, prev)
+      const { record, payload, intervalLabel, isReview } = buildCloudProcessUpdate(
+        id,
+        word,
+        mark,
+        prev
+      )
       store.progress.learned[key] = record
       if (isReview) {
         sessionReviewMarks += 1
       } else {
         sessionNewMarks += 1
-        void pushWord(id, word, record.zu)
       }
       void pushProcess(payload)
       store.saveProgress()
@@ -2137,25 +2400,176 @@ function registerIpc(): void {
         mark,
         progress: store.progress,
         graduated: true,
-        intervalLabel: `${days}天`
+        intervalLabel
       }
     }
     store.saveProgress()
     return { mark, progress: store.progress }
   })
 
-  ipcMain.handle('fav', (_e, { id, on }: { id: number; on: boolean }) => {
+  ipcMain.handle('fav', async (_e, { id, on }: { id: number; on: boolean }) => {
     if (isLocalMode()) {
       return localProvider.toggleFav(id, on)
     }
     const key = String(id)
+    const activeWord = assets.getWord(id)
+    const existingEntry = store.progress.cloudNewWords?.[key]
+    const wordText = activeWord?.w || existingEntry?.wd || ''
+    let zu = activeWord?.zpk || existingEntry?.zu || ''
+
+    if (!store.progress.cloudNewWords) {
+      store.progress.cloudNewWords = {}
+    }
+
     if (on) {
       store.progress.favs[key] = true
+      if (wordText) {
+        if (!zu && store.session) {
+          try {
+            const c = createClient()
+            const r = await c.zpksByWords([wordText.toLowerCase()])
+            if (r.rc === 200 && r.zpks[0]?.zpk) zu = r.zpks[0].zpk
+          } catch {
+            // fallback to synthetic zu
+          }
+        }
+        store.progress.cloudNewWords[key] = {
+          wi: id,
+          wd: wordText,
+          zu,
+          ut: fmtDateTime(new Date(), false)
+        }
+      }
     } else {
       delete store.progress.favs[key]
+      delete store.progress.cloudNewWords[key]
     }
     store.saveProgress()
+
+    if (wordText && store.session && store.settings.cloudWriteSync) {
+      void pushNewWordChange(id, wordText, !!on, zu)
+    }
+
+    if (store.progress.bookCode === 'V3_NEW_WORD') {
+      reloadVirtualNewWordBook()
+      send('init', buildState())
+    }
     return !!on
+  })
+
+  ipcMain.handle('cloud-add-new-word', async (_e, rawWord: string) => {
+    if (!store.session) {
+      return { ok: false, error: '请先登录云端账号' }
+    }
+    if (!store.settings.cloudWriteSync) {
+      return { ok: false, error: '已关闭云端写回同步，请在「设置 → 词源」开启' }
+    }
+    const clean = cleanLookupQuery(rawWord)
+    if (!clean) {
+      return { ok: false, error: '无效单词' }
+    }
+    const low = clean.toLowerCase()
+    let wordId = 0
+    let wordText = ''
+    let zu = ''
+
+    // 1. Check active loaded book first
+    const hitInBook = assets.getWords().find((w) => w.w.toLowerCase() === low)
+    if (hitInBook) {
+      wordId = hitInBook.id
+      wordText = hitInBook.w
+      zu = hitInBook.zpk || ''
+    }
+
+    // 2. Check already-synced cloudNewWords
+    if (!wordId && store.progress.cloudNewWords) {
+      const existing = Object.values(store.progress.cloudNewWords).find(
+        (item) => item.wd.toLowerCase() === low
+      )
+      if (existing) {
+        return {
+          ok: true,
+          word: existing.wd,
+          wordId: existing.wi,
+          added: false,
+          alreadyExists: true,
+          syncedCloud: true
+        }
+      }
+    }
+
+    // 3. Resolve via cloud zpksByWords (supports exact & inflected candidates)
+    if (!wordId || !zu) {
+      try {
+        const c = createClient()
+        const candidates = buildLookupCandidates(clean).map((s) => s.toLowerCase())
+        const unique = Array.from(new Set([low, ...candidates]))
+        const r = await c.zpksByWords(unique)
+        if (r.rc === 200 && r.zpks.length) {
+          const best =
+            r.zpks.find((z) => z.word.toLowerCase() === low) ||
+            r.zpks.find((z) => unique.includes(z.word.toLowerCase())) ||
+            r.zpks[0]
+          if (best && best.word_id > 0) {
+            wordId = best.word_id
+            wordText = best.word || clean
+            zu = best.zpk || ''
+          }
+        }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    }
+
+    if (!wordId || !wordText) {
+      return { ok: false, error: '云端词库未收录该词' }
+    }
+
+    const key = String(wordId)
+    if (!store.progress.cloudNewWords) {
+      store.progress.cloudNewWords = {}
+    }
+    if (store.progress.cloudNewWords[key]) {
+      store.progress.favs[key] = true
+      store.saveProgress()
+      return {
+        ok: true,
+        word: wordText,
+        wordId,
+        added: false,
+        alreadyExists: true,
+        syncedCloud: true
+      }
+    }
+
+    const syncedCloud = await pushNewWordChange(wordId, wordText, true, zu)
+    if (!syncedCloud) {
+      return { ok: false, error: '同步云端生词本失败，请稍后重试' }
+    }
+
+    store.progress.favs[key] = true
+    store.progress.cloudNewWords[key] = {
+      wi: wordId,
+      wd: wordText,
+      zu,
+      ut: fmtDateTime(new Date(), false)
+    }
+    store.saveProgress()
+
+    if (store.progress.bookCode === 'V3_NEW_WORD') {
+      reloadVirtualNewWordBook()
+      prefetchActiveQueue(16)
+      send('init', buildState())
+    }
+
+    return {
+      ok: true,
+      word: wordText,
+      wordId,
+      added: true,
+      alreadyExists: false,
+      syncedCloud: true
+    }
   })
 
   ipcMain.handle('save-settings', (_e, partial: Partial<Settings>) => {
@@ -2246,7 +2660,9 @@ function registerIpc(): void {
       ...DEFAULT_PROGRESS,
       marks: {},
       learned: {},
-      favs: {}
+      favs: {},
+      cloudNewWords: {},
+      cloudNewWordsSyncTime: '1999-01-01 01:01:01'
     }
     overviewCache = null
     assets.clearActiveBook()
@@ -2262,7 +2678,14 @@ function registerIpc(): void {
     if (store.session && !assets.hasLoadedBook()) {
       await syncAccountActiveBook(true)
     }
-    const p = await pullPlan()
+    if (store.session) {
+      await pullNewWords(true)
+    }
+    const p =
+      store.progress.bookCode === 'V3_NEW_WORD' ? { ok: true, plan: store.plan } : await pullPlan()
+    if (store.progress.bookCode === 'V3_NEW_WORD' && store.session) {
+      await pullLearned()
+    }
     const dash = await pullDashboard()
     let stats: Record<string, unknown> | null = null
     if (store.session) {
@@ -2507,12 +2930,41 @@ function registerIpc(): void {
   ipcMain.handle('get-wordbooks', async () => {
     try {
       const c = createClient()
-      const r = await c.wordbooks(!!store.session)
+      const [r] = await Promise.all([
+        c.wordbooks(!!store.session),
+        store.session ? pullNewWords(true) : Promise.resolve({ ok: false, count: 0 })
+      ])
       if (r.rc !== 200) {
         return { ok: false, books: [], error: r.err?.user_msg || `rc ${r.rc}` }
       }
-      cachedCatalog = r.books
-      return { ok: true, books: r.books }
+      const newWordCount = Object.keys(store.progress.cloudNewWords || {}).length
+      let hasNewWordBook = false
+      const books = r.books.map((b) => {
+        if (b.code === 'V3_NEW_WORD') {
+          hasNewWordBook = true
+          const tags = Array.isArray(b.myTags) ? [...b.myTags] : []
+          if (!tags.includes('生词本')) tags.unshift('生词本')
+          return {
+            ...b,
+            count: store.session ? newWordCount : b.count,
+            myTags: tags
+          }
+        }
+        return b
+      })
+      if (store.session && !hasNewWordBook) {
+        books.unshift({
+          id: 0,
+          code: 'V3_NEW_WORD',
+          name: '生词本',
+          count: newWordCount,
+          url: '*',
+          version: 1,
+          myTags: ['生词本']
+        })
+      }
+      cachedCatalog = books
+      return { ok: true, books }
     } catch (err) {
       return { ok: false, books: [], error: String(err) }
     }
@@ -3027,7 +3479,9 @@ app.whenReady().then(() => {
   assets = new VocapAssets((patches) => {
     send('words-updated', patches)
   })
-  if (store.progress.bookCode) {
+  if (store.progress.bookCode === 'V3_NEW_WORD') {
+    reloadVirtualNewWordBook()
+  } else if (store.progress.bookCode) {
     assets.loadCachedBook(store.progress.bookCode, store.progress.bookVersion)
   }
   registerCdnHeaderStrip()

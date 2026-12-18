@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref, watch, type ComputedRef } from 'vue'
 import {
   BookmarkCheck,
   BookmarkPlus,
   BookMarked,
   ChevronLeft,
+  Cloud,
   Headphones,
   PenTool,
   Search,
@@ -68,9 +69,15 @@ const lookupLoading = ref(false)
 const selectedToken = ref<string | null>(null)
 
 // Instant AI-free dictionary lookup result
+const cloudSignedIn = inject<ComputedRef<boolean>>(
+  'cloudSignedIn',
+  computed(() => false)
+)
 const instantResult = ref<DictLookupResult | null>(null)
 const instantLoading = ref(false)
 const instantAddedMap = ref<Record<string, 'added' | 'exists'>>({})
+const cloudAddedMap = ref<Record<string, 'saving' | 'added' | 'exists' | 'error'>>({})
+const cloudErrorMap = ref<Record<string, string>>({})
 
 const SOURCE_LABELS: Record<DictLookupSource, string> = {
   book: '在学词书',
@@ -140,6 +147,33 @@ async function addExtractedToLocalBook(word: string, meaning: string): Promise<v
       ...instantAddedMap.value,
       [key]: res.added ? 'added' : 'exists'
     }
+  }
+}
+
+function shortCloudErr(word: string): string {
+  const msg = cloudErrorMap.value[word.toLowerCase()] || ''
+  if (msg.includes('写回')) return '写回已关'
+  if (msg.includes('未收录')) return '未收录'
+  return '同步失败'
+}
+
+async function addWordToCloudBook(word: string): Promise<void> {
+  const key = word.toLowerCase()
+  if (
+    cloudAddedMap.value[key] === 'saving' ||
+    cloudAddedMap.value[key] === 'added' ||
+    cloudAddedMap.value[key] === 'exists'
+  ) {
+    return
+  }
+  cloudAddedMap.value = { ...cloudAddedMap.value, [key]: 'saving' }
+  const res = await window.api.cloudAddNewWord(word)
+  if (!res.ok) {
+    cloudErrorMap.value = { ...cloudErrorMap.value, [key]: res.error || '同步失败' }
+  }
+  cloudAddedMap.value = {
+    ...cloudAddedMap.value,
+    [key]: res.ok ? (res.alreadyExists ? 'exists' : 'added') : 'error'
   }
 }
 
@@ -459,9 +493,55 @@ onUnmounted(() => {
             未在离线词典或在线词典中查到该词释义；可在「偏好」页一键安装 77 万词 ECDICT 离线大词库。
           </p>
 
-          <div class="flex items-center gap-1.5 pt-1">
+          <div class="flex flex-wrap items-center gap-1.5 pt-1">
             <Button
+              v-if="cloudSignedIn"
               variant="default"
+              size="xs"
+              class="h-7 px-2.5 text-[11px]"
+              data-act="instant-add-cloud"
+              :title="
+                cloudErrorMap[(instantResult.word || instantResult.query).toLowerCase()] ||
+                '同步加入云端默认生词本'
+              "
+              :disabled="
+                cloudAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                  'saving' ||
+                cloudAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                  'added' ||
+                cloudAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                  'exists'
+              "
+              @click="addWordToCloudBook(instantResult.word || instantResult.query)"
+            >
+              <BookmarkCheck
+                v-if="
+                  cloudAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                    'added' ||
+                  cloudAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                    'exists'
+                "
+                class="h-3 w-3"
+              />
+              <Cloud v-else class="h-3 w-3" />
+              {{
+                cloudAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                'saving'
+                  ? '同步中…'
+                  : cloudAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                      'added'
+                    ? '已入云端生词本 ✓'
+                    : cloudAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                        'exists'
+                      ? '已在云端生词本'
+                      : cloudAddedMap[(instantResult.word || instantResult.query).toLowerCase()] ===
+                          'error'
+                        ? shortCloudErr(instantResult.word || instantResult.query)
+                        : '加入云端生词本'
+              }}
+            </Button>
+            <Button
+              :variant="cloudSignedIn ? 'outline' : 'default'"
               size="xs"
               class="h-7 px-2.5 text-[11px]"
               data-act="instant-add-local"
@@ -595,6 +675,31 @@ onUnmounted(() => {
             </div>
             <div class="flex items-center gap-1 shrink-0">
               <Button
+                v-if="cloudSignedIn"
+                variant="outline"
+                size="xs"
+                class="h-6 px-1.5 text-[10px]"
+                :data-act="`ai-add-cloud-${item.word}`"
+                :disabled="
+                  cloudAddedMap[item.word.toLowerCase()] === 'saving' ||
+                  cloudAddedMap[item.word.toLowerCase()] === 'added' ||
+                  cloudAddedMap[item.word.toLowerCase()] === 'exists'
+                "
+                :title="cloudErrorMap[item.word.toLowerCase()] || '同步加入云端默认生词本'"
+                @click="addWordToCloudBook(item.word)"
+              >
+                {{
+                  cloudAddedMap[item.word.toLowerCase()] === 'saving'
+                    ? '…'
+                    : cloudAddedMap[item.word.toLowerCase()] === 'added' ||
+                        cloudAddedMap[item.word.toLowerCase()] === 'exists'
+                      ? '已入云本'
+                      : cloudAddedMap[item.word.toLowerCase()] === 'error'
+                        ? shortCloudErr(item.word)
+                        : '+ 云本'
+                }}
+              </Button>
+              <Button
                 variant="outline"
                 size="xs"
                 class="h-6 px-1.5 text-[10px]"
@@ -708,15 +813,42 @@ onUnmounted(() => {
               </div>
               <p class="mt-0.5 text-xs text-foreground/85">{{ item.meaning }}</p>
             </div>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              class="h-6 w-6 shrink-0 text-muted-foreground hover:text-rose-400"
-              title="从 AI 生词本移除"
-              @click="removeNotebookItem(item.id)"
-            >
-              <Trash2 class="h-3.5 w-3.5" />
-            </Button>
+            <div class="flex items-center gap-1 shrink-0">
+              <Button
+                v-if="cloudSignedIn"
+                variant="outline"
+                size="xs"
+                class="h-6 px-1.5 text-[10px]"
+                :data-act="`ai-nb-add-cloud-${item.word}`"
+                :title="cloudErrorMap[item.word.toLowerCase()] || '同步加入云端默认生词本'"
+                :disabled="
+                  cloudAddedMap[item.word.toLowerCase()] === 'saving' ||
+                  cloudAddedMap[item.word.toLowerCase()] === 'added' ||
+                  cloudAddedMap[item.word.toLowerCase()] === 'exists'
+                "
+                @click="addWordToCloudBook(item.word)"
+              >
+                {{
+                  cloudAddedMap[item.word.toLowerCase()] === 'saving'
+                    ? '…'
+                    : cloudAddedMap[item.word.toLowerCase()] === 'added' ||
+                        cloudAddedMap[item.word.toLowerCase()] === 'exists'
+                      ? '已入云本'
+                      : cloudAddedMap[item.word.toLowerCase()] === 'error'
+                        ? shortCloudErr(item.word)
+                        : '+ 云本'
+                }}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="h-6 w-6 shrink-0 text-muted-foreground hover:text-rose-400"
+                title="从 AI 生词本移除"
+                @click="removeNotebookItem(item.id)"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
           <p
             v-if="item.contextSentence"

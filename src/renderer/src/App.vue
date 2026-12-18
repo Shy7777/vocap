@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useLexisApp } from './composables/useLexisApp'
 import { buildRecentCalendar } from './utils/date'
 import CapsuleBar from './components/CapsuleBar.vue'
@@ -17,6 +17,10 @@ import WindowResizeHandles from './components/WindowResizeHandles.vue'
 import ToastHost from './components/ToastHost.vue'
 
 const app = useLexisApp()
+const cloudSignedIn = computed(
+  () => app.state.value?.capabilities?.mode !== 'local' && Boolean(app.state.value?.session?.uid)
+)
+provide('cloudSignedIn', cloudSignedIn)
 
 // Apply before the first populated render, including menus portalled to document.body.
 watch(

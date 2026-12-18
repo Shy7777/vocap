@@ -161,7 +161,9 @@ export const DEFAULT_PROGRESS: ProgressState = {
   bookId: 0,
   bookCode: '',
   bookName: '',
-  bookVersion: 1
+  bookVersion: 1,
+  cloudNewWords: {},
+  cloudNewWordsSyncTime: '1999-01-01 01:01:01'
 }
 
 export const DEFAULT_PREFERENCES: StudyPreferences = {
@@ -391,7 +393,9 @@ export class VocapStore {
       ...rawProgress,
       marks: rawProgress.marks || {},
       learned: rawProgress.learned || {},
-      favs: rawProgress.favs || {}
+      favs: rawProgress.favs || {},
+      cloudNewWords: rawProgress.cloudNewWords || {},
+      cloudNewWordsSyncTime: rawProgress.cloudNewWordsSyncTime || '1999-01-01 01:01:01'
     }
 
     this.session = this.loadSession()
