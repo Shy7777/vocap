@@ -550,6 +550,13 @@ export interface LearnedRecord {
   fsrs?: FsrsCardState
 }
 
+export interface CloudNewWordEntry {
+  wi: number
+  wd: string
+  zu: string
+  ut: string
+}
+
 export interface ProgressState {
   marks: Record<string, WordMark>
   learned: Record<string, LearnedRecord>
@@ -559,6 +566,8 @@ export interface ProgressState {
   bookCode: string
   bookName?: string
   bookVersion?: number
+  cloudNewWords?: Record<string, CloudNewWordEntry>
+  cloudNewWordsSyncTime?: string
 }
 
 export interface SessionPublic {
@@ -802,6 +811,15 @@ export interface LexisApi {
     name: string
     version?: number
   }) => Promise<{ ok: boolean; error?: string; state?: AppState }>
+  cloudAddNewWord: (word: string) => Promise<{
+    ok: boolean
+    word?: string
+    wordId?: number
+    added?: boolean
+    alreadyExists?: boolean
+    syncedCloud?: boolean
+    error?: string
+  }>
   prefetchWords: (ids: number[]) => void
   // AI Local Enhancement Layer (BYOK)
   aiGetStatus: () => Promise<AiPublicStatus>

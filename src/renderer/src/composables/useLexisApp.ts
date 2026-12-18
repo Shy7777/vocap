@@ -679,10 +679,12 @@ export function useLexisApp() {
     }
 
     if (mark === 'known' || mark === 'familiar') {
-      const intervalHint = res.intervalLabel || (mark === 'known' ? '7天' : '1天')
+      const intervalHint = res.intervalLabel || (mark === 'known' ? '标熟' : '1天')
       showToast(
         mark === 'known'
-          ? `已标记「熟」并同步 (+${intervalHint})`
+          ? intervalHint === '标熟'
+            ? '已标熟并同步（不再复习）'
+            : `已标记「熟」并同步 (+${intervalHint})`
           : `已标记「认识」并同步 (+${intervalHint})`,
         'success'
       )
@@ -750,7 +752,17 @@ export function useLexisApp() {
     } else {
       delete state.value.progress.favs[String(id)]
     }
-    showToast(on ? '已加入收藏 ★' : '已取消收藏')
+    const syncCloudFav =
+      !isLocalMode.value && !!state.value.session && state.value.settings.cloudWriteSync
+    showToast(
+      on
+        ? syncCloudFav
+          ? '已加入云端生词本 ★'
+          : '已加入收藏 ★'
+        : syncCloudFav
+          ? '已移出云端生词本'
+          : '已取消收藏'
+    )
   }
 
   async function toggleFav(): Promise<void> {
@@ -1096,12 +1108,12 @@ export function useLexisApp() {
 
   async function switchWordbook(book: RemoteWordBook): Promise<void> {
     if (switchingBookId.value !== null) return
-    if (book.code === 'V3_NEW_WORD' || book.url === '*') {
-      showToast('生词本不支持按词书包切换', 'warning')
+    if (book.url === '*' && book.code !== 'V3_NEW_WORD') {
+      showToast('该词书暂不支持切换', 'warning')
       return
     }
     switchingBookId.value = book.id
-    showToast(`正在下载词书「${book.name}」…`)
+    showToast(book.code === 'V3_NEW_WORD' ? '正在同步云端生词本…' : `正在下载词书「${book.name}」…`)
     try {
       const res = await window.api.switchWordbook({
         id: book.id,

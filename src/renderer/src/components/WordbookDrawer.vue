@@ -92,7 +92,8 @@ const formatDateGroup = (ts?: number): string => {
 
 const isKnownWord = (id: number): boolean => {
   const key = String(id)
-  return props.progress.learned?.[key]?.mark === 'known' || props.progress.marks?.[key] === 'known'
+  const rec = props.progress.learned?.[key]
+  return rec?.mark === 'known' || rec?.st === 9 || props.progress.marks?.[key] === 'known'
 }
 
 const isMasteredWord = (id: number): boolean => {

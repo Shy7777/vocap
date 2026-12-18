@@ -423,7 +423,9 @@ export function isRecordDueForReview(rec: LearnedRecord | undefined, now = Date.
     if (rec.fsrs.state === 1 || rec.fsrs.state === 3) return true
     return rec.fsrs.dueAt > 0 && rec.fsrs.dueAt <= eod
   }
-  // Fallback for legacy rows without FSRS metadata
+  // Mastered cloud words (st=9 / rd=20990101) are permanently excluded from due review
+  if (rec.st === 9 || rec.rd === '20990101') return false
+  // Fallback for legacy / cloud rows without FSRS metadata
   if (rec.rd) {
     return rec.rd <= formatLocalYmd(now)
   }

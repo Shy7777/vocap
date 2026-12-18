@@ -357,6 +357,32 @@ export class LexisClient {
     return { rc: r.result_code, body: this.decode(r), err: r.error_body }
   }
 
+  async pullNewWords(
+    mainbook: string,
+    lastSync?: string
+  ): Promise<{
+    rc: number
+    body: { diff?: Array<Record<string, unknown>>; sync_time?: string }
+    err?: V3Response['error_body']
+  }> {
+    const r = await this.callWithRetry(
+      'bb/user-stat/new-words',
+      {
+        stat: '[]',
+        newword: 0,
+        matebook: '',
+        mainbook,
+        last_sync_time: lastSync || '1999-01-01 01:01:01'
+      },
+      'POST'
+    )
+    return {
+      rc: r.result_code,
+      body: this.decode<{ diff?: Array<Record<string, unknown>>; sync_time?: string }>(r),
+      err: r.error_body
+    }
+  }
+
   async uploadProcess(
     records: Array<Record<string, unknown>>,
     mainbook: string,

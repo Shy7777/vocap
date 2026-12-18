@@ -500,6 +500,16 @@ const stackMarkHints = computed(() =>
           </Button>
         </div>
       </template>
+      <template v-else-if="book.book === 'V3_NEW_WORD'">
+        <p class="text-sm font-semibold text-foreground">云端生词本暂无词条</p>
+        <p class="text-xs leading-relaxed text-muted-foreground">
+          在背词或查词时点击星标（☆）或「+
+          云生词本」，词条会自动同步到这里；也可以随时切换其他词书。
+        </p>
+        <div class="mt-1 flex items-center gap-2">
+          <Button variant="soft" size="sm" @click="emit('openDashboard')">切换词书</Button>
+        </div>
+      </template>
       <template v-else>
         <p class="text-sm font-semibold text-foreground">尚未加载词书</p>
         <p class="text-xs leading-relaxed text-muted-foreground">
@@ -523,7 +533,7 @@ const stackMarkHints = computed(() =>
           data-mark="known"
           class="px-1 border-emerald-500/20 bg-emerald-500/[0.08] text-emerald-300 hover:border-emerald-400/40 hover:bg-emerald-500/20"
           :class="fsrsPreview ? 'h-10 flex-col gap-0 py-0.5' : 'h-8 gap-1'"
-          :title="`熟 (${fsrsPreview ? `FSRS ${fsrsPreview.known.label}后复习` : '+7天'}${kb.known ? `, 快捷键 ${keyHint('known', false)}` : ''})`"
+          :title="`熟 (${fsrsPreview ? `FSRS ${fsrsPreview.known.label}后复习` : '标熟 · 不再复习'}${kb.known ? `, 快捷键 ${keyHint('known', false)}` : ''})`"
           @click="emit('mark', 'known')"
         >
           <span class="flex items-center gap-0.5 leading-tight">

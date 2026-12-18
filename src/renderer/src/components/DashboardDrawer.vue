@@ -114,7 +114,7 @@ const matchedBooks = computed(() => {
   return props.remoteBooks.filter((b) => {
     const tags = b.myTags || []
     if (!q) {
-      if (bookFilter.value === 'mine' && tags.length === 0) return false
+      if (bookFilter.value === 'mine' && tags.length === 0 && b.code !== 'V3_NEW_WORD') return false
       if (bookFilter.value === 'custom' && !tags.includes('自制') && b.src !== 1) return false
       if (bookFilter.value === 'studied' && !tags.includes('学过')) return false
     } else {
@@ -498,16 +498,24 @@ function toggleCatalog(): void {
                 </div>
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <Badge v-if="b.myTags?.includes('自制') || b.src === 1" variant="default">
+                <Badge v-if="b.code === 'V3_NEW_WORD'" variant="info">生词本</Badge>
+                <Badge v-else-if="b.myTags?.includes('自制') || b.src === 1" variant="default">
                   自制
                 </Badge>
                 <Badge v-else-if="b.myTags?.includes('口令')" variant="info">口令</Badge>
                 <Badge v-else-if="b.myTags?.includes('学过')" variant="secondary">学过</Badge>
-                <Badge v-if="b.id === book.bookId && b.code === book.book" variant="success">
+                <Badge
+                  v-if="
+                    b.code === 'V3_NEW_WORD'
+                      ? book.book === 'V3_NEW_WORD'
+                      : b.id === book.bookId && b.code === book.book
+                  "
+                  variant="success"
+                >
                   在学
                 </Badge>
-                <Badge v-else-if="b.code === 'V3_NEW_WORD' || b.url === '*'" variant="outline">
-                  生词本
+                <Badge v-else-if="b.url === '*' && b.code !== 'V3_NEW_WORD'" variant="outline">
+                  不可切换
                 </Badge>
                 <Button
                   v-else
@@ -518,7 +526,13 @@ function toggleCatalog(): void {
                   :disabled="switchingBookId !== null"
                   @click="emit('switchBook', b)"
                 >
-                  {{ switchingBookId === b.id ? '下载中…' : '切换' }}
+                  {{
+                    switchingBookId === b.id
+                      ? b.code === 'V3_NEW_WORD'
+                        ? '同步中…'
+                        : '下载中…'
+                      : '切换'
+                  }}
                 </Button>
               </div>
             </div>
